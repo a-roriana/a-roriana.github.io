@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>关于演算 - Irinquia</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/highlight.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="/index.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">跳到正文</a>
+<header><h1>关于演算</h1></header>
+<pre aria-hidden="true"><code class="repl-frame">table-of-contents</code></pre>
+<nav id="table-of-contents" class="replized-content" aria-label="目录"><ul class="toc"><li class="toc-level-2"><a href="#section-32">基础演算</a></li><li class="toc-level-2"><a href="#section-101">值世界: 模态和区域</a></li><li class="toc-level-3"><a href="#section-109">用量模态和剩余上下文</a></li><li class="toc-level-3"><a href="#section-230">区域</a></li><li class="toc-level-3"><a href="#section-306">引用</a></li><li class="toc-level-2"><a href="#section-310">行为世界: 签名和袋鼠</a></li><li class="toc-level-2"><a href="#section-312"><del>两大世界体系的对话</del></a></li><li class="toc-level-2"><a href="#section-314">泛型</a></li><li class="toc-level-2"><a href="#section-322">细节, 和脏东西</a></li></ul></nav>
+<pre aria-hidden="true"><code class="repl-frame">content</code></pre>
+<main id="main">
+<p>irinquia的演算是很简单的按值调用ANF, 加上必要的模态, 区域, 以及协议系统. 不过演算的目的只是数学合法性, 而具体实现需要讲究效率, 所以同一样东西在演算里的定义/lowering和实现里的样子完全没有关系, 可能一样, 也可能不一样.</p>
+<p>这只是个说明性文档, 所以很多平凡的东西就不展示了: 任何一个受过训练的读者都应该能平凡地补全它们<del>, 而未受训练的读者写出来了也得先训练才能读懂</del>.</p>
+<p>这套演算本身很大程度上是为了native世界服务的: image世界里动态类型是祖宗之法<sup class="footnote-ref" id="fnref-1"><a href="#fn-1" role="doc-noteref" aria-label="脚注 1">[1]</a></sup>, 所以要做演算会更复杂一点, 很多确定性的东西也只能动态做, 或者推给gc之类的设施做.</p>
+<h2 id="section-32">基础演算<a class="header-link" href="#section-32" aria-label="链接到本节"><span aria-hidden="true">🔗</span></a></h2>
+<p>比起裸的LC, ANF提供了天然的顺序语义, 在语言里有模态这种怎么都忽略不掉顺序的东西的时候能提供点清晰的视角.</p>
+<p>基础演算就是标准的ANF, 这里省略了那些好补全而不影响下面介绍演算的部分:</p>
+<div class="math-block"><div class="math-flow">
+<div class="math-row"><span class="math-item bnf"><span class="bnf-def"><span class="math inline bnf-lhs">A,\ B ::=</span><span class="bnf-alts"><span class="math inline">\top</span><span class="math inline">\mid\, \bot</span><span class="math inline">\mid\, A + B</span><span class="math inline">\mid\, A \to B</span></span></span><span class="bnf-label">Type</span></span></div>
+<div class="math-row"><span class="math-item bnf"><span class="bnf-def"><span class="math inline bnf-lhs">v,\ \text{Name } f,\ \text{Name } x,\ \text{Expr } e ::=</span><span class="bnf-alts"><span class="math inline">x</span><span class="math inline">\mid\, \mathbf{unit}</span><span class="math inline">\mid\, \operatorname{inl} v</span><span class="math inline">\mid\, \operatorname{inr} v</span><span class="math inline">\mid\, \lambda x.\,e</span><span class="math inline">\mid\, \mathbf{fix}\;f\;x.\,e</span></span></span><span class="bnf-label">Value</span></span></div>
+<div class="math-row"><span class="math-item bnf"><span class="bnf-def"><span class="math inline bnf-lhs">e,\ \text{Value } v,\ \text{Name } x ::=</span><span class="bnf-alts"><span class="math inline">v</span><span class="math inline">\mid\, \mathbf{let}\;x = e_{1}\;\mathbf{in}\;e_{2}</span><span class="math inline">\mid\, v_{1}\,v_{2}</span><span class="math inline">\mid\, \mathbf{elim}\left(v;\;x_{1}.\,e_{1};\;x_{2}.\,e_{2}\right)</span><span class="math inline">\mid\, \operatorname{absurd} v</span></span></span><span class="bnf-label">Expr</span></span></div>
+</div></div>
+<p>类型规则就是很朴素的STLC:</p>
+<div class="math-block"><div class="math-flow">
+<div class="math-row"><span class="math-item rule"><span class="rule-premises"></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma \vdash_{v} \mathbf{unit} : \top</span><span class="rule-name">(v-unit)</span></span><span class="math-item rule"><span class="rule-premises"><span class="math inline">x: A \in \Gamma</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma \vdash_{v} x: A</span><span class="rule-name">(v-var)</span></span><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma \vdash_{v} v: A</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma \vdash_{v} \operatorname{inl} v: A + B</span><span class="rule-name">(v-inl)</span></span><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma \vdash_{v} v: B</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma \vdash_{v} \operatorname{inr} v: A + B</span><span class="rule-name">(v-inr)</span></span><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma,\ x: A \vdash e: B</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma \vdash_{v} \lambda x.\,e : A \to B</span><span class="rule-name">(v-lam)</span></span><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma,\ f: A \to B,\ x: A \vdash e: B</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma \vdash_{v} \mathbf{fix}\;f\;x.\,e : A \to B</span><span class="rule-name">(v-fix)</span></span><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma \vdash e_{1}: A</span><span class="math inline">\Gamma,\ x: A \vdash e_{2}: B</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma \vdash \mathbf{let}\;x = e_{1}\;\mathbf{in}\;e_{2} : B</span><span class="rule-name">(t-let)</span></span><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma \vdash_{v} v_{1}: A \to B</span><span class="math inline">\Gamma \vdash_{v} v_{2}: A</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma \vdash v_{1}\,v_{2} : B</span><span class="rule-name">(t-app)</span></span><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma \vdash_{v} v: A + B</span><span class="math inline">\Gamma,\ x_{1}: A \vdash e_{1}: C</span><span class="math inline">\Gamma,\ x_{2}: B \vdash e_{2}: C</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma \vdash \mathbf{elim}\left(v;\;x_{1}.\,e_{1};\;x_{2}.\,e_{2}\right) : C</span><span class="rule-name">(t-elim)</span></span><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma \vdash_{v} v: \bot</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma \vdash \operatorname{absurd} v: A</span><span class="rule-name">(t-absurd)</span></span></div>
+</div></div>
+<p>(手写rule即使满嘴糖也好麻烦 x_x (吐着白沫超小声bb))</p>
+<p>还有一条比较特别的联通值和表达式的规则:</p>
+<div class="math-block"><div class="math-flow">
+<div class="math-row"><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma \vdash_{v} v: A</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma \vdash v: A</span><span class="rule-name">(t-val)</span></span></div>
+</div></div>
+<p>区分值和表达式在之后的证明里会有点用.</p>
+<h2 id="section-101">值世界: 模态和区域<a class="header-link" href="#section-101" aria-label="链接到本节"><span aria-hidden="true">🔗</span></a></h2>
+<p>irinquia的模态和相关想法源于granule的模态系统, 但这种用纯模态追踪引用的系统要求精细的别名追踪, 复杂的限制(资源分配不得复 制/必须传线性token), 以及会限制灵活和简单的类型推导. 所以irinquia的引用切成了更简单的内置ref类型和区域系统, 代价是需要有 个特权的ref类型, 以及引用/值的区别不能代数化.</p>
+<p>函数类型箭头上会带相应的用量和区域, 省略其中一个或者全部省略的时候表示这里不用关心被省略的那个, 至于具体省略的是哪个... 全靠变量名dwim, 遵循前人的传统.</p>
+<h3 id="section-109">用量模态和剩余上下文<a class="header-link" href="#section-109" aria-label="链接到本节"><span aria-hidden="true">🔗</span></a></h3>
+<p>irinquia的模态选择了类型内生的风格, 主要原因是irinquia目前只关心用量模态, 而工程直觉上用量模态就是类型自己的本征属性; 也 有一点审美私货: 反正没标模态的类型也得有一套规则, 那何不直接让所有类型都有模态呢?</p>
+<p>irinquia的演算里仅有的用量模态是 <span class="math inline">\{0, 1\} \times \{0, 1, \omega\}</span>, 分别表示用量的下界与上界: 是否必须使用, 还能使用几次. <span class="math inline">(1, 0)</span> 这个奇怪用量保留不仅为了对称性, 更重要的是有别的机制能用到.</p>
+<p>有这么几个定义起来很无趣的运算, 不全的部分说明剩下来的部分是标准整数运算:</p>
+<div class="math-block"><div class="math-flow">
+<div class="math-row"><span class="math display math-item">(l_{1}, u_{1}) \sqcap (l_{2}, u_{2}) = (\max(l_{1}, l_{2}), \min(u_{1}, u_{2}))</span></div>
+<div class="math-row" data-kind="cases"><span class="math display math-item">0\cdot\omega = 0</span><span class="math display math-item">1\cdot\omega=\omega\cdot\omega=\omega</span></div>
+<div class="math-row" data-kind="cases"><span class="math display math-item">1+1=\omega</span><span class="math display math-item">u+\omega=\omega</span></div>
+<div class="math-row" data-kind="cases"><span class="math display math-item">\operatorname{use}(l, 0) = \operatorname{error}</span><span class="math display math-item">\operatorname{use}(l, 1) = (0, 0)</span><span class="math display math-item">\operatorname{use}(l, \omega) = (0, \omega)</span></div>
+<div class="math-row"><span class="math display math-item">\operatorname{discharged}(l, u) = (l = 0)</span></div>
+<div class="math-row"><span class="math display math-item">\operatorname{lower}(l, u) = l, \operatorname{upper}(l, u) = u</span></div>
+</div></div>
+<p>这些个运算可能被用于上下文里的剩余用量上, 这里定义剩余用量上的对应运算就是里面模态的运算的逐点版本, 如果逐点不能平凡定义, i.e. 变量集合不相等或者上下文里对应的变量类型不一样, 那就认为在这里会报错.</p>
+<p>类型的模态计算规则也很朴素:</p>
+<div class="math-block"><div class="math-flow">
+<div class="math-row" data-kind="cases"><span class="math display math-item">\operatorname{tyMod}(\top) = (0, \omega)</span><span class="math display math-item">\operatorname{tyMod}(\bot) = (0, \omega)</span><span class="math display math-item">\operatorname{tyMod}(A + B) = \operatorname{tyMod}(A) \sqcap \operatorname{tyMod}(B)</span><span class="math display math-item">\operatorname{tyMod}(A \xrightarrow{m} B) = m</span></div>
+</div></div>
+<p>带了模态的类型判断不再能用一个简单的上下文决定, 而且其实变量在使用的过程中也会改变其剩余模态. 这里选择的是附加模态状态的风格: <span class="math inline">\Gamma; \Delta_{1} \vdash e: A \dashv \Delta_{2}</span>, 表示在上下文<span class="math inline">\Gamma</span>中, <span class="math inline">\Delta_{1}</span>的剩余用量在求值完<span class="math inline">e</span>后剩余的用量是<span class="math inline">\Delta_{2}</span>. 这里附加的剩余模态选择的是覆盖所有变量的风格, 对每个变量的初始值就是其类型的模态, 所以多数时候会直接省略不写, 只有在变化的时候才标出来, 以及不需要复用这个剩余用量变量的时候也可能省略之. 于是很多规则都要作点修补, 不那么平凡而稍微好处理的部分有这些:</p>
+<div class="math-block"><div class="math-flow">
+<div class="math-row"><span class="math-item rule"><span class="rule-premises"><span class="math inline">\operatorname{use}(\Delta(x)) = m</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma,\ x: A;\ \Delta \vdash_{v} x: A \dashv \Delta[x := m]</span><span class="rule-name">(v-var)</span></span><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma;\ \Delta_{1} \vdash_{v} v_{1}: A \xrightarrow{(l, u)} B \dashv \Delta_{2}</span><span class="math inline">\Gamma;\ \Delta_{2} \vdash_{v} v_{2}: A \dashv \Delta_{3}</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma;\ \Delta_{1} \vdash v_{1}\,v_{2} : B \dashv \Delta_{3}</span><span class="rule-name">(t-app)</span></span><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma;\ \Delta_{1} \vdash e_{1}: A \dashv \Delta_{2}</span><span class="math inline">\Gamma,\ x: A;\ \Delta_{2} \vdash e_{2}: B \dashv \Delta_{3},\ x: m</span><span class="math inline">\operatorname{discharged}(m)</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma;\ \Delta_{1} \vdash \mathbf{let}\;x = e_{1}\;\mathbf{in}\;e_{2} : B \dashv \Delta_{3}</span><span class="rule-name">(t-let)</span></span></div>
+</div></div>
+<p>容易看出, 在<span class="math inline">\operatorname{use}(l, 0) = \operatorname{error}</span>的情况下, 加上所有类型都不会有<span class="math inline">u=0</span>, 因为不能手写, 从而也不能从推导中得到, <span class="math inline">u=0</span>这种情况其实只会用于变量确实用尽了的情况, 或者蕴含某种错误. 这样会丢掉idris2里用模态表示擦除的好处, 但这算是某种必要代价.</p>
+<p>elim作为分支原语要处理分支结束之后的用量合并:</p>
+<div class="math-block"><div class="math-flow">
+<div class="math-row"><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma;\ \Delta_{1} \vdash_{v} v: A + B \dashv \Delta_{2}</span><span class="math inline">\Gamma,\ x_{1}: A;\ \Delta_{2} \vdash e_{1}: C \dashv \Delta_{3},\ x_{1}: m_{1}</span><span class="math inline">\Gamma,\ x_{2}: B;\ \Delta_{2} \vdash e_{2}: C \dashv \Delta_{4},\ x_{2}: m_{2}</span><span class="math inline">\operatorname{discharged}(m_{1})</span><span class="math inline">\operatorname{discharged}(m_{2})</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma;\ \Delta_{1} \vdash \mathbf{elim}\left(v;\;x_{1}.\,e_{1};\;x_{2}.\,e_{2}\right) : C \dashv \Delta_{3} \sqcap \Delta_{4}</span><span class="rule-name">(t-elim)</span></span></div>
+</div></div>
+<p>这里elim的选择其实有两种: 强制分支两边剩余用量相同, 或者现在选择的这种, 取两边剩余用量的meet. 考虑到所有改变模态上界的操作都会以相同的方式改变模态下界, 而进入elim时显然大家模态都相同, 因此在分支合并时, 会有这么几种情况, 不妨设<span class="math inline">l_{1} \le l_{2}</span>:</p>
+<ul>
+<li><span class="math inline">m_{1} = m_{2}</span>, <span class="math inline">m_{1} = (0, 0), m_{2} = (0, 1)</span>, 剩余所有情况下<span class="math inline">l_{1} = l_{2} \implies m_{1} = m_{2}</span>: 这种情况平凡合法</li>
+<li><span class="math inline">m_{1} = (0, 0), m_{2} = (1, 1)</span>: 此时的meet是<span class="math inline">(1, 0)</span>, 无法使用并且不合法, 实际实现时会有个early error, 演算里会在离开词法作用域时因为不满足discharged的要求而不合法</li>
+<li><span class="math inline">m_{1} = (0, \omega), m_{2} = (1, \omega)</span>: 此时的meet是<span class="math inline">(1, \omega)</span>, 逻辑上没有问题: <span class="math inline">m_{1}</span>仍然可以被使用, 并且<span class="math inline">m_{2}</span>所在的分支尚未完成使用的义务</li>
+<li>容易验证其他情况下不可能构造出一个初始的<span class="math inline">m_{0}</span>, 使得<span class="math inline">m_{1}</span>和<span class="math inline">m_{2}</span>都从<span class="math inline">m_{0}</span>可达.</li>
+</ul>
+<p>absurd负责处理<span class="math inline">\bot</span>的爆炸:</p>
+<div class="math-block"><div class="math-flow">
+<div class="math-row"><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma_{1} \vdash_{v} v: \bot \dashv \Delta</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma_{1} \vdash \operatorname{absurd} v: A \dashv \Delta[\forall x \in \Delta, x := (0, \omega)]</span><span class="rule-name">(t-absurd)</span></span></div>
+</div></div>
+<p>注意到, 能在这一点上拿到<span class="math inline">\bot</span>本身意味着这一点其实不可达, 那么一个不可达分支也不需要在乎模态代表的义务和限制, 直接全部豁免可以帮助其他分支, 避免留下幽灵义务, 也避免之前已经影响过上下文的运算影响其他分支. 当然实际情况会稍微复杂一点, 这些将会在接下来的行为世界里阐述.</p>
+<p>在一些情况下可能会约定在必要的时候自动插入absurd来取消这些义务, 避免加入其他复杂的规则, 也保证所有的规则都由语法制导.</p>
+<p>还有一个麻烦的事情: 函数. 函数需要处理的东西大致是这几样: 如何推导捕获集合, 如何通过捕获影响上下文, 以及如何从捕获集合中推出函数自身的模态.</p>
+<div class="math-block"><div class="math-flow">
+<div class="math-row"><span class="math-item rule"><span class="rule-premises"><span class="math inline">\operatorname{Capture}(m, \Delta_{1}, \Delta_{cap}, \Delta_{keep})</span><span class="math inline">\Gamma,\ x: A;\ \Delta_{cap} \vdash e: B \dashv \Delta&#39;,\ x: m_{x}</span><span class="math inline">\operatorname{discharged}(m_{x})</span><span class="math inline">\operatorname{discharged}(\Delta&#39;)</span><span class="math inline">\operatorname{upper}(m) \neq 0</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma;\ \Delta_{1} \vdash_{v} \lambda x.\,e : A \xrightarrow{m} B \dashv \Delta_{keep}</span><span class="rule-name">(v-lam)</span></span><span class="math-item rule"><span class="rule-premises"><span class="math inline">\operatorname{Capture}((l, \omega), \Delta_{1}, \Delta_{cap}, \Delta_{keep})</span><span class="math inline">\Gamma,\ f: A \xrightarrow{(0, \omega)} B,\ x: A;\ \Delta_{cap} \vdash e: B \dashv \Delta&#39;,\ f: m_{f},\ x: m_{x}</span><span class="math inline">\operatorname{discharged}(m_{x})</span><span class="math inline">\operatorname{discharged}(\Delta&#39;)</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma;\ \Delta_{1} \vdash_{v} \mathbf{fix}\;f\;x.\,e : A \xrightarrow{(l, \omega)} B \dashv \Delta_{keep}</span><span class="rule-name">(v-fix)</span></span></div>
+</div></div>
+<p>这里的谓词Capture的定义就是单纯的约束切分出来的用量:</p>
+<div class="math-block"><div class="math-flow">
+<div class="math-row"><span class="math display math-item">\operatorname{Capture}(m, \Delta_{1}, \Delta_{cap}, \Delta_{keep}) = \forall y \in \Delta_{1}, \Delta_{1}(y) = \Delta_{cap}(y) \cdot m + \Delta_{keep}(y)</span></div>
+</div></div>
+<p>即, 切分出来的所有用量必须等于原始的用量, 而cap部分由于捕获的函数有<span class="math inline">m</span>的用量, 所以乘<span class="math inline">m</span>才是总用量, 这里模态的加法和乘法就是逐点按整数规则运算. 对于没有标注的部分, 这里约定用量默认在<span class="math inline">\Delta_{cap}</span>里取得使<span class="math inline">e</span>里的使用合法, i.e. 取所有路径的和的最小值, 虽然这一约定未必会用到. 这里也同时约定不管出于什么情况, 闭包里用过的变量就算是其捕获, 不论实际捕获了何种用量: 考虑<code>(absurd (some-bot)) (use y)</code>这样的代码, <code>y</code>捕获到的用量完全可以就是0.</p>
+<p>函数的模态<span class="math inline">m</span>并不直接由类型推导唯一确定, 这是刻意的, 考虑这种情况:</p>
+<div class="sourceCode" style="--linenumber-len: 1"><pre class="sourceCode"><code class="sourceCode language-irinquia"><span class="code-line">(let ((var (mk-usage-1-omega))</span>
+<span class="code-line">      (func (lambda () (use var))))</span>
+<span class="code-line">  (maybe (use var)))</span>
+</code></pre></div>
+<p>这里func的用量下界既可以是0也可以是1, 取决于之后是否有代码帮func履行了下界义务, 或者说决定了var在之后是否还有下界义务. 演算里不希望丢掉这一自由度, 因此不直接决定这一模态. 上界倒是不论如何其实都唯一决定 --- 没有意义把<span class="math inline">\omega</span>的上界捕获成1, 上界是1的捕获完也只能在<span class="math inline">\Delta_{keep}</span>里留下0上界. 实践里这一部分会在演算里显式给出, 或者让用户手动填个1.</p>
+<p>fix的部分和lam基本一致, 区别在于函数的上界固定是<span class="math inline">\omega</span>, 毕竟这个函数是用前件里的<span class="math inline">e</span>拼出来的, 而且是前件里的<span class="math inline">f</span>, 在调用时天然会被调用者用一次, 然后出现在参数里一次, 因此必须有<span class="math inline">\omega</span>的上界. 而规则里<span class="math inline">f</span>下界是0也很显然: 下界的义务最多是1, 而调用时已经使用过了, 所以必然是0.</p>
+<h3 id="section-230">区域<a class="header-link" href="#section-230" aria-label="链接到本节"><span aria-hidden="true">🔗</span></a></h3>
+<p>irinquia里没有特别的区域开始标记: let和elim之类的构造本来就足够作为区域标记. 但是有些NLL里同款的经典问题, 必须能够提早结束区域才能解决:</p>
+<div class="sourceCode" style="--linenumber-len: 2"><pre class="sourceCode"><code class="sourceCode language-irinquia"><span class="code-line">(define (nll-1 [v I32])</span>
+<span class="code-line">  (let ((vr (.&amp; v)))</span>
+<span class="code-line">    (use vr)</span>
+<span class="code-line">    (set! v 0)))</span>
+<span class="code-line"></span>
+<span class="code-line">(define (nll-2 [m (HashMap I32 I32)] [k I32])</span>
+<span class="code-line">  (let (((lease vr) (get m k)))</span>
+<span class="code-line">    (elim vr</span>
+<span class="code-line">      ((Some v) (g v))</span>
+<span class="code-line">      ((None) (insert m k 0)))))</span>
+<span class="code-line"></span>
+<span class="code-line">(define (nll-3 [m (HashMap I32 I32)] [k I32])</span>
+<span class="code-line">  (let (((lease vr) (get m k)))</span>
+<span class="code-line">    (elim vr</span>
+<span class="code-line">      ((Some v) v)  ;; 注意这里返回的也是引用</span>
+<span class="code-line">      ((None) (insert m k 0)))))</span>
+</code></pre></div>
+<p>演算里这里给个提前结束区域的东西其实就可以解决问题. 具体实现上... 考虑到NLL的先例有一大堆麻烦, irinquia只是暴露了popRegion, 并没有做复杂的何时结束区域的推导. nll-3遇到的问题会更大一点, 直接解决需要更精细的生命周期管理, 按对象来源追踪. 这会引来更大的麻烦. 所以irinquia其实会使用另一套API, 在下面的行为世界里介绍.</p>
+<p>数学上, irinquia的区域系统也是一种模态, 上下文里会附加一个区域栈, i.e. <span class="math inline">\Gamma; R \vdash e: A \dashv R&#39;</span>, 用来记录区域的变化, 默认规则里写的区域变量不在任何区域栈里, 要在的话需要手动写出 --- 和上下文的规则一样. 几乎所有规则都不会动区域栈, 毕竟是词法区域, 不过需要兼容动区域栈的情况所以还是得费心写出来. 区域和用量模态在上下文的语法里确实不是很可分, 和函数箭头上的一样, 全靠变量名dwim.</p>
+<p>大部分规则基本长这样, 其他规则读者应该很容易补全:</p>
+<div class="math-block"><div class="math-flow">
+<div class="math-row"><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma;\ R_{1},\ \rho \vdash e_{1}: A \dashv R_{2}</span><span class="math inline">\Gamma,\ x: A;\ R_{2} \vdash e_{2}: B \dashv R_{3}</span><span class="math inline">\rho \not\in B</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma;\ R_{1} \vdash \mathbf{let}\;x = e_{1}\;\mathbf{in}\;e_{2} : B \dashv R_{3} \setminus \rho</span><span class="rule-name">(t-let)</span></span><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma;\ R_{1} \vdash_{v} v: A + B \dashv R_{2}</span><span class="math inline">\Gamma,\ x_{1}: A;\ R_{2},\ \rho \vdash e_{1}: C \dashv R_{3}</span><span class="math inline">\Gamma,\ x_{2}: B;\ R_{2},\ \rho \vdash e_{2}: C \dashv R_{4}</span><span class="math inline">\rho \not\in C</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma;\ R_{1} \vdash \mathbf{elim}\left(v;\;x_{1}.\,e_{1};\;x_{2}.\,e_{2}\right) : C \dashv (R_{3} \sqcap R_{4}) \setminus \rho</span><span class="rule-name">(t-elim)</span></span></div>
+</div></div>
+<p>这里把两个部分的规则都列出来是因为引入新区域的时机不大一样. 不过解释成语法上带等号的需要立即计算所以会在等号后面的表达式计算时引入区域, 不带等号的会在引入变量时引入, 这样应该在时机上没有歧义了. 这里完整的规则还需要带用量模态, 不过补全这些部分很简单而且不会引入歧义.</p>
+<p>elim还是得为bot作出妥协: 可达的部分两边的区域栈必须一样, 少数情况不一样不会出事, 但这些情况总是可以在一边pop直到真的一样; 但是不可达的分支把区域弄成什么样都没问题, 所以还是得和用量一样考虑meet. 不过好事是区域栈比用量好处理得多, 毕竟区域栈只代表当前可以用什么, 而用量还要考虑以后的义务; 这样, 只要证明当前区域不可达, 那就只需要输出一个特殊的区域栈就行:</p>
+<div class="math-block"><div class="math-flow">
+<div class="math-row"><span class="math-item rule"><span class="rule-premises"><span class="math inline">\Gamma;\ R_{1} \vdash_{v} v: \bot \dashv R_{2}</span></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma;\ R_{1} \vdash \operatorname{absurd} v: A \dashv R_{\bot}</span><span class="rule-name">(t-absurd)</span></span></div>
+</div></div>
+<p>对应的, 相关运算这么定义:</p>
+<div class="math-block"><div class="math-flow">
+<div class="math-row" data-kind="cases"><span class="math display math-item">R \sqcap R = R</span><span class="math display math-item">R_{1} \sqcap R_{2} = \operatorname{error}</span><span class="math display math-item">R \sqcap R_{\bot} = R</span></div>
+<div class="math-row"><span class="math display math-item">R_{\bot}, \rho = R_{\bot}</span></div>
+</div></div>
+<p>换言之, <span class="math inline">R_{\bot}</span>是一个特殊的哑元, 不会被加入和移除区域的运算改变, 在meet里也是静默被吞掉. 而meet其实只是换皮的检查相等性而已.</p>
+<p>然后是popRegion, 专门用于提前结束区域的primitive:</p>
+<div class="math-block"><div class="math-flow">
+<div class="math-row"><span class="math-item bnf"><span class="bnf-def"><span class="math inline bnf-lhs">e_{1},\ e_{2} ::=</span><span class="bnf-alts"><span class="math inline">\operatorname{popRegion}</span><span class="math inline">\mid\, e_{1}\;;\;e_{2}</span></span></span><span class="bnf-label">Expr, for regions</span></span></div>
+<div class="math-row"><span class="math-item rule"><span class="rule-premises"></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma;\ R,\ \rho \vdash \operatorname{popRegion}: \top \dashv R</span><span class="rule-name">(t-popregion)</span></span></div>
+</div></div>
+<p>以及有一条<span class="math inline">e_{1}\;;\;e_{2}</span>, 表示顺序执行, 几乎就是专门让演算里能写pop region的: 不然没有什么规则可以在不引入区域的情况下同时pop region和写其他东西.</p>
+<h3 id="section-306">引用<a class="header-link" href="#section-306" aria-label="链接到本节"><span aria-hidden="true">🔗</span></a></h3>
+<p>irinquia的引用没有额外的东西,</p>
+<h2 id="section-310">行为世界: 签名和袋鼠<a class="header-link" href="#section-310" aria-label="链接到本节"><span aria-hidden="true">🔗</span></a></h2>
+<h2 id="section-312"><del>两大世界体系的对话</del><a class="header-link" href="#section-312" aria-label="链接到本节"><span aria-hidden="true">🔗</span></a></h2>
+<h2 id="section-314">泛型<a class="header-link" href="#section-314" aria-label="链接到本节"><span aria-hidden="true">🔗</span></a></h2>
+<p>囿于native的限制, irinquia只做一阶泛型. 想要高阶泛型可以去隔壁gc/image世界加拓展: 那里的限制比较稀薄, 也不很查具体挡住泛型的这些东西. 当然除了native不好单态化/栈上直接传值之外, 高阶泛型还有一堆问题, 比如region天然子类型所以直接吃soundness问题, 以及类型推导不可判定, 让很多就是为了类型推导做出的语言妥协非常尴尬.</p>
+<h2 id="section-322">细节, 和脏东西<a class="header-link" href="#section-322" aria-label="链接到本节"><span aria-hidden="true">🔗</span></a></h2>
+<p><del>细节本身就是脏东西 (x)</del></p>
+<p>irinquia有套其实演算里不怎么喜欢说的kind/type2 subtyping, 因为使用范围窄而且很固定所以不会出事: <span class="math inline">\mathit{Sig}_{x} &lt;: \mathit{Type} &lt;: \mathit{Unsized}</span>. 递归类型的自引用其实就是这么解决的: 在递归类型里, 其自身的kind是Unsized, 所以不让直接递归.</p>
+<p>一个工程糖是drop: <code>auto/drop</code>会在很多场景下自动调用, 帮仍有使用义务的线性变量调用它们定义的drop, 当然没有定义的只能报错. <code>#:drop</code>边也会在可以丢弃的协议状态里自动添加, 并且在丢弃的场景下自动调用. 这些drop还会自动级联调用上级栈帧里当前的drop, 演算里可以认为是给每个有此需要的函数加上了一个prev-drop参数. 这样在实用上会减少很多线性义务的繁文缛节, 虽然这些糖并不存在于演算里.</p>
+<section class="footnotes" role="doc-endnotes" aria-label="脚注">
+<hr>
+<ol class="footnote-list">
+<li id="fn-1"><span class="footnote-body"><del>天命不足畏, 祖宗不足法, 人言不足恤</del></span> <a class="footnote-backref" href="#fnref-1" role="doc-backlink" aria-label="返回正文">↩</a></li>
+</ol>
+</section>
+
+</main>
+<footer>
+<nav aria-label="站点" style="display: inline-flex; flex-wrap: wrap; gap: 0.2rem 1.1rem;">
+<a href="/index.html">主页</a>
+<a href="/lang/index.html">语言</a>
+<a href="/calc.html">演算</a>
+</nav>
+<span style="margin-left: auto;">Powered by irinquia and magic :)</span>
+</footer>
+</body>
+</html>

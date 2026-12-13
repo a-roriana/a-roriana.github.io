@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>lang - Irinquia</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/highlight.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="/index.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">跳到正文</a>
+<header><h1>lang</h1></header>
+<pre aria-hidden="true"><code class="repl-frame">content</code></pre>
+<main id="main">
+<p>这个目录还没有自己的介绍，先从下面的时间线开始吧。</p>
+</main>
+<pre aria-hidden="true"><code class="repl-frame">(define posts (choose))</code></pre>
+<div class="replized-content outputized-content repl-choice">
+<span class="repl-quote" aria-hidden="true">'(</span><button type="button" class="page-control" id="control-set-to-index" onclick="set_index_type('index')">timeline</button>
+<button type="button" class="page-control" id="control-set-to-catalog" onclick="set_index_type('catalog')">catalog</button><span class="repl-quote" aria-hidden="true">)</span>
+</div>
+<pre aria-hidden="true"><code class="repl-frame">posts</code></pre>
+<div id="index-content" class="replized-content"></div>
+<pre aria-hidden="true"><code class="repl-frame">page</code></pre>
+<div class="replized-content outputized-content">
+<span class="repl-quote" aria-hidden="true">'(</span><button type="button" class="page-control" onclick="previndex()">prev</button> &nbsp;
+<button type="button" class="page-control" onclick="nextindex()">next</button><span class="repl-quote" aria-hidden="true">)</span> &nbsp;
+<span class="repl-quote" aria-hidden="true">'(</span><span id="temp-index-hint"></span><span class="repl-quote" aria-hidden="true">)</span>
+</div>
+<pre aria-hidden="true"><code class="repl-frame">links</code></pre>
+<div class="replized-content quoted-content"><a href="/calc.html">演算</a> · <a href="/lang/index.html">语言</a></div>
+<pre aria-hidden="true"><code class="repl-frame">path</code></pre>
+<nav class="replized-content outputized-content" aria-label="面包屑">
+<span class="repl-quote" aria-hidden="true">(</span><span id="path-components">path <a href="/index.html">(Top)</a> / <a href="/lang/index.html">lang</a></span><span class="repl-quote" aria-hidden="true">)</span>
+</nav>
+<footer>
+<nav aria-label="站点" style="display: inline-flex; flex-wrap: wrap; gap: 0.2rem 1.1rem;">
+<a href="/index.html">主页</a>
+<a href="/lang/index.html">语言</a>
+<a href="/calc.html">演算</a>
+</nav>
+<span style="margin-left: auto;">Powered by irinquia and magic :)</span>
+</footer>
+</body>
+</html>
