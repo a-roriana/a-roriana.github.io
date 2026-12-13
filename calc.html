@@ -137,9 +137,9 @@
 <div class="math-row"><span class="math-item bnf"><span class="bnf-def"><span class="math inline bnf-lhs">e_{1},\ e_{2} ::=</span><span class="bnf-alts"><span class="math inline">\operatorname{popRegion}</span><span class="math inline">\mid\, e_{1}\;;\;e_{2}</span></span></span><span class="bnf-label">Expr, for regions</span></span></div>
 <div class="math-row"><span class="math-item rule"><span class="rule-premises"></span><span class="rule-bar"></span><span class="math inline rule-concl">\Gamma;\ R,\ \rho \vdash \operatorname{popRegion}: \top \dashv R</span><span class="rule-name">(t-popregion)</span></span></div>
 </div></div>
-<p>以及有一条<span class="math inline">e_{1}\;;\;e_{2}</span>, 表示顺序执行, 几乎就是专门让演算里能写pop region的: 不然没有什么规则可以在不引入区域的情况下同时pop region和写其他东西.</p>
+<p>以及有一条<span class="math inline">e_{1}\;;\;e_{2}</span>, 表示顺序执行, 几乎就是专门让演算里能写pop region的: 不然要pop region的话就不能干别的, 也没法多次pop region, 毕竟传统ANF里引入顺序执行的let方式在这里会引入区域. 当然也有别的绕过方法, 比如把区域换用另一个原语显式引入, 不过几种方法的工作量毕竟差不多. 显式引入虽然在演算里更灵活, 但这一灵活性很难在语言里得到, 毕竟语言要考虑能写, 要默认引入区域然后做显式不引入, 规则又复杂又容易让用户出幻觉, 不如演算里也用更贴近语言的表示, 而且显式和隐式引入其实有很简单的相互对应.</p>
 <h3 id="section-306">引用<a class="header-link" href="#section-306" aria-label="链接到本节"><span aria-hidden="true">🔗</span></a></h3>
-<p>irinquia的引用没有额外的东西,</p>
+<p>irinquia的引用与rust一样只有简单的write^share, 毕竟模态系统也只有简单的几轴, 不需要在引用上加复杂的特性. 而且正好</p>
 <h2 id="section-310">行为世界: 签名和袋鼠<a class="header-link" href="#section-310" aria-label="链接到本节"><span aria-hidden="true">🔗</span></a></h2>
 <h2 id="section-312"><del>两大世界体系的对话</del><a class="header-link" href="#section-312" aria-label="链接到本节"><span aria-hidden="true">🔗</span></a></h2>
 <h2 id="section-314">泛型<a class="header-link" href="#section-314" aria-label="链接到本节"><span aria-hidden="true">🔗</span></a></h2>
