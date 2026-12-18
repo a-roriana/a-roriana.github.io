@@ -7,10 +7,11 @@ irinquia的演算是很简单的按值调用ANF, 加上必要的模态, 区域, 
 
 这套演算本身很大程度上是为了native世界服务的: image世界里动态类型是祖宗之法#{footnote ~~天命不足畏, 祖宗不足法, 人言不足恤~~}, 所以要做演算会更复杂一点, 很多确定性的东西也只能动态做, 或者推给gc之类的设施做.
 
-#(define (elam x e) {#{sym lambda} #x.#thin#e})
+#(define (elam x e) {#lambda #x.#thin#e})
 #(define (elet x e1 e2) {#{kw let}#med#x = #e1#med#{kw in}#med#e2})
 #(define (eelim v x1 e1 x2 e2) {#{kw elim}#(paren {#v;#med#x1.#thin#e1;#med#x2.#thin#e2})})
 #(define (eseq e1 e2) {#e1#med;#med#e2})
+#(define (with-row x v e) {#{kw with-row}#med#x = #v#med#{kw in}#med#e})
 #(define unit #{kw unit})
 #(define inl #{opname inl})
 #(define inr #{opname inr})
@@ -26,6 +27,7 @@ irinquia的演算是很简单的按值调用ANF, 加上必要的模态, 区域, 
 #(define pop-reg #{opname pop-reg})
 #(define replace #{opname replace})
 #(define pin #{opname pin})
+#(define get-row #{opname get-row})
 #(define (来源请求 a)
     (span #:class "citation-needed"
         a
@@ -374,6 +376,8 @@ $$
 
 每个节点都包含两部分边, 到对端节点的和自环的, 都通过边的名称来索引, i.e. 定义里的$l_i, r_i$, 并且都接受参数, i.e. 定义里的$A_i, A_j$, 这里的参数为了演算简洁起见只用了一个类型, 编码实际代码的时候会用tuple解决多参问题, 而实际实现的时候干脆就是真的多参. 对于到对端节点的边, 结果只需要是对端的节点; 而对于自环边, 结果就是其返回类型.
 
+这里的Sig是个抽象的Kind/Type 2, 具体的签名需要符合这一形状, 而签名本身则是单独的类型, 代数是对应的签名的实例.
+
 #{todo 其实还有一堆需要决定的地方, 比如, 通向非终结节点的边不是很需要在乎类型, 因为参数就是另一边的代码块的起始, 但是通向终结节点的边需要带整个对端call/alg或者with-sig的返回值, 并且显然这个返回值需要保持一致, 这一点很脑壳疼. 而且signature应该是定义图结构, 这里好像并不是那么有定义图结构的样子. 事实上之前还有结合图分析, 允许call/alg根据进入节点的不同在可以区分的终结节点里使用不同类型的想法, 但这些好像都好复杂, 都需要再思考一下. 抽象的Signature是个Type 2, 因为具体的签名才是Type, 代数本身是某个具体签名的实例.
 
 而且好像这里对函子就是普通函数的定义也需要思考, 总之整个行为世界好像都需要更充分的考虑.}
@@ -382,14 +386,52 @@ $$
 
 大部分时候代数注册于当前的词法行里, 这样可以使用lexa的方式做激进的内联优化, 也避免了经过参数, 从而避免了绑架abi, 毕竟参数的abi和心智模型都十分固定, 并非等闲能够触碰, 至少写进参数的东西需要很强的语义规定才有可能删. 虽然现在的动态行和优化很可能往参数里塞点什么额外的东西, 只有在需要固定abi时才会生成固定的版本, 但是这和删参数是两个不同的世界.
 
-演算里的所有行和行约束都只是简单的存在性约束, 加上不能没有的行变量:
+演算里的所有行和行约束都只是简单的存在性约束, 并且行是词法控制的栈. 有那么几个相关的定义:
 
 $$
-#(defsyn {Rows} #'({R} {#{text param} #rho} {#{text row id} x} {#{text Type} A)
-    #'(emptyset {R, x: A} {R, #rho}))
+#(defsyn {Expr, rows} #'({e} {#{text Name} x} {#{text Value} v})
+    #'((with-row {x} {v} {e}) {#get-row x})) \\
+#(defsyn {Row} #'({E} {#{text row tail} #vareps} {#{text type annotation} x: A})
+    #'(emptyset vareps {E, x: A})) \\
+#(defcases #:op {(E, x: A)(x) = A} {(E, y: B)(x) = E(x) (y#not=x)} {#vareps(x) = #emptyset(x) = #error}) \\
+#(defcases #:op {#emptyset#subseteq E} {#vareps#subseteq E = #vareps#in E}
+    {(E_1, x: T)#subseteq E_2 = (E_2(x) = T) #land E_1 #subseteq E_2})
 $$
 
-irinquia的行用的是最简单的scoped labels, `with-alg`就是简单地对着对应的标签往row里赋值, 而且这其实是唯一的row操作原语.
+这里行尾反而位于栈底, 这样行尾里的元素就是最低优先考虑的了. 行里的$x$是行的id, 由于行需要可以作为单态的值传递, 作为其键的id需要满足几个要求: 静态可知, 可以判定相等, 并且单态. 具体的id组成在实际的语言设计里其实很脏, 而且不需要漏到演算里, 所以这里就不写出来了, 单纯标定一下要求, 足够做证明就行.
+
+操作row的原语只有`with-row`一个, 以及有些配套的规则:
+
+$$
+#(defrule {t-with-row}
+    (: Gamma |-v {v: A}) (: Gamma ; {E} {x: A} |- {e: B})
+    ---
+    (: Gamma ; {E} |- (with-row {x} {v} {e}) {B}))
+#(defrule {t-get-row}
+    {E(x) = A}
+    ---
+    (: Gamma ; {E} |- {#get-row x: A}))
+#(defrule {v-lam}
+    (: Gamma {x: A} ; {E} |- {e: B})
+    ---
+    (: Gamma |-v (elam {x} {e}) {A #{to E} B}))
+#(defrule {t-app}
+    (: Gamma |-v {v_1: A #{to E'} B}) (: Gamma |-v {v_2: A})
+    {E' #subseteq E}
+    ---
+    (: Gamma ; {E} |- {v_1 v_2: B}))
+$$
+
+irinquia的行没有做复杂的东西, 包括交换/帧规则, 或者捕获之类的东西, 主要是为了简化#{footnote ~~事到如今才想起来base lang的目标包括简洁吗~~}, 毕竟irinquia的行里确实不承载什么复杂的东西. 词法捕获在演算里可以直接表现为在外层用变量get-row, 然后捕获变量的函数直接在里面接回去:
+
+```irinquia
+(let ((v-y (get-row y)))
+  (lambda (args...)
+    (with-row ((y v-y))
+      body...)))
+```
+
+关于行里的元素的用量之类的问题, 这些会在下一节里讨论.
 
 ## ~~两大世界体系的对话~~
 
@@ -398,8 +440,12 @@ irinquia的行用的是最简单的scoped labels, `with-alg`就是简单地对�
 囿于native的限制, irinquia只做一阶泛型. 想要高阶泛型可以去隔壁gc/image世界加拓展: 那里的限制比较稀薄, 也不很查具体挡住泛型的这些东西. 当然除了native不好单态化/栈上直接传值之外, 高阶泛型还有一堆问题, 比如region天然子类型所以直接吃soundness问题, 以及类型推导不可判定, 让很多就是为了类型推导做出的语言妥协非常尴尬.
 
 $$
-#(defsyn {Type, generics} #'({#{text Kind} K} {A} {B} {#{text Name} x}) #'({#Sum_{A: K} }))
+#(defsyn {Type, generics} #'({#{text Kind} K} {F} {#{text Name} x}) #'({#Sum_{x: K} F(x)} {#Prod_{x: K} F(x)))
 $$
+
+虽然这里可用的kind其实在不同情况下很受限:
+
+#{todo 补全之}
 
 ## 小步语义
 
