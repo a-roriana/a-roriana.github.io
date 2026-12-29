@@ -118,7 +118,7 @@
 
 (define [(is-index-file? [rel String]) Bool]
   (let ((b (path-basename rel)))
-    (or (str= b "index.md") (str= b "index.irqdoc"))))
+    (or (str= b "index.md") (str= b "index.irq.md"))))
 
 (define [(has-entry? [entries (Vec String)] [name String]) Bool]
   (let loop ((i 0))
@@ -126,10 +126,12 @@
         (if (str= (vec-at entries i) name) #t (loop (+ i 1))))))
 
 (define [(md-shadowed? [entries (Vec String)] [name String]) Bool]
-  (if (and (str-suffix? name ".md") (>= (str-len name) 3))
-      (has-entry? entries
-        (str-concat (str-sub name 0 (- (str-len name) 3)) ".irqdoc"))
-      #f))
+  (if (str-suffix? name ".irq.md")
+      #f
+      (if (and (str-suffix? name ".md") (>= (str-len name) 3))
+          (has-entry? entries
+            (str-concat (str-sub name 0 (- (str-len name) 3)) ".irq.md"))
+          #f)))
 
 ;;; --- worker entry ---------------------------------------------------------
 
@@ -181,8 +183,7 @@
         (empty-state)
         (let ((s (vec-at states i)))
           (if (and (str= (. s kind) "article")
-                   (or (str= (path-basename (. s src)) "index.md")
-                       (str= (path-basename (. s src)) "index.irqdoc")))
+                   (is-index-file? (. s src)))
               s
               (loop (+ i 1)))))))
 
@@ -202,8 +203,7 @@
         (let ((s (vec-at src i)))
           (begin
             (if (and (str= (. s kind) "article")
-                     (not (str= (path-basename (. s src)) "index.md"))
-                     (not (str= (path-basename (. s src)) "index.irqdoc")))
+                     (not (is-index-file? (. s src))))
                 (vec-push! dst s)
                 (Unit))
             (loop (+ i 1)))))))
@@ -288,13 +288,13 @@
                       (begin
                         (eprint (str-concat "blog: warning: both "
                                  (str-concat (str-sub name 0 (- (str-len name) 3))
-                                   (str-concat ".irqdoc and "
+                                   (str-concat ".irq.md and "
                                      (str-concat name
                                        (str-concat " exist; using "
-                                         (str-concat (str-sub name 0 (- (str-len name) 3)) ".irqdoc\n")))))))
+                                         (str-concat (str-sub name 0 (- (str-len name) 3)) ".irq.md\n")))))))
                         (loop (+ i 1) n))
                   (let ((child-rel (if (= (str-len rel) 0) name (path-join rel name)))
-                        (kind (if (str-suffix? name ".irqdoc") "irqdoc"
+                        (kind (if (str-suffix? name ".irq.md") "irqdoc"
                                   (if (str-suffix? name ".md") "markdown" "asset"))))
                     (begin
                       (write-text! (path-join jdir (str-concat "job." (int->str n)))
@@ -401,6 +401,14 @@
   (let ((e (: (env "IRQ_DOC_DIR") String)))
     (if (= (str-len e) 0) "doc/src" e)))
 
+(define [(img-dir) String]
+  (let ((e (: (env "IRQ_IMG_DIR") String)))
+    (if (= (str-len e) 0) "image/src" e)))
+
+(define [(img-ffi-o) String]
+  (let ((e (: (env "IRQ_IMG_FFI_O") String)))
+    (if (= (str-len e) 0) "blog/target/obj/img__img-ffi.o" e)))
+
 (define [(builder-dir [script String]) String]
   (path-join (path-dirname (path-dirname script)) "builder"))
 
@@ -431,22 +439,32 @@
             (let ((vocab (path-join (path-dirname bdir) "vocab.irq")))
               (and (path-exists? vocab) (> (file-mtime vocab) bin-mt)))
             (dir-has-newer-irq? (doc-dir) bin-mt)
+            (dir-has-newer-irq? (img-dir) bin-mt)
+            (let ((ffi (img-ffi-o)))
+              (and (> (str-len ffi) 0) (path-exists? ffi) (> (file-mtime ffi) bin-mt)))
             (and (> (str-len rto) 0) (path-exists? rto) (> (file-mtime rto) bin-mt))
             (and (path-exists? irq) (> (file-mtime irq) bin-mt))))))
 
 (define [(compile-custom [bin String] [script String] [irq String]) Unit]
-  (let ((cmd (str-concat "IRQ_LD_EXTRA='-lpthread' "
-                (str-concat irq
-                  (str-concat " " (str-concat (qarg script)
-                    (str-concat " --build -o " (str-concat (qarg bin)
-                      (str-concat " -M doc=" (str-concat (doc-dir)
-                        (str-concat " -M builder=" (builder-dir script))))))))))))
-    (if (= (sh cmd) 0)
-        (Unit)
-        (begin
-          (remove-rf bin)
-          (eprint "blog: cannot compile index.irq\n")
-          (exit 1)))))
+  (let ((ffi (img-ffi-o)))
+    (let ((ld-extra (if (and (> (str-len ffi) 0) (path-exists? ffi))
+                        (str-concat ffi " -ldl -lpthread")
+                        "-ldl -lpthread")))
+      (let ((cmd (str-concat "IRQ_LD_EXTRA='"
+                    (str-concat ld-extra
+                      (str-concat "' "
+                        (str-concat irq
+                          (str-concat " " (str-concat (qarg script)
+                            (str-concat " --build -o " (str-concat (qarg bin)
+                              (str-concat " -M doc=" (str-concat (doc-dir)
+                                (str-concat " -M img=" (str-concat (img-dir)
+                                  (str-concat " -M builder=" (builder-dir script))))))))))))))))
+        (if (= (sh cmd) 0)
+            (Unit)
+            (begin
+              (remove-rf bin)
+              (eprint "blog: cannot compile index.irq\n")
+              (exit 1)))))))
 
 (define [(build-custom [cfg Config] [rel String] [script String]) DirState]
   (let ((hooks-dir (path-join (. cfg out) (path-join ".irq-builder" "hooks")))

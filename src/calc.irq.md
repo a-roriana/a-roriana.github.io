@@ -19,15 +19,19 @@ irinquia的演算是很简单的按值调用ANF, 加上必要的模态, 区域, 
 #(define (efix f x e) {#{kw fix}#med#f#med#x.#thin#e})
 #(define use #{opname use})
 #(define discharged #{opname discharged})
+#(define valid #{opname valid})
 #(define Capture #{opname Capture})
 #(define upper #{opname upper})
 #(define lower #{opname lower})
 #(define tyUse #{opname tyUse})
+#(define reg #{opname reg})
+#(define unlocked #{opname unlocked})
 #(define error #{opname error})
 #(define pop-reg #{opname pop-reg})
 #(define replace #{opname replace})
 #(define pin #{opname pin})
 #(define get-row #{opname get-row})
+#(define global #{kw global})
 #(define (来源请求 a)
     (span #:class "citation-needed"
         a
@@ -121,15 +125,16 @@ irinquia的演算里仅有的用量模态是 $\{0, 1\} #times \{0, 1, 1^*, #omeg
 
 $$
 (l_1, u_1) #meet (l_2, u_2) = (#max(l_1, l_2), #min(u_1, u_2)) \\
-#(defcases #:op {0#cdot#omega = 0} {0#cdot 1^*=0} {1#cdot#omega=#omega#cdot#omega=#omega}
-    {1#cdot 1^*=1^*#cdot 1^*=1^*} {1^*#cdot#omega=#omega}) \\
+(l_1, u_1) #lte (l_2, u_2) = l_2 #lte l_1 #land u_1 #lte u_2 \\
+(l_1, u_1) + (l_2, u_2) = (#max(l_1, l_2), u_1 + u_2) \\
 1+1=1+1^*=1^*+1^*=u+#omega=#omega \\
 #(defcases {use} #'({l, 0} error) #'({l, 1} {(0, 0)}) #'({l, 1^*} {(0, 0)}) #'({l, #omega} {(0, #omega)})) \\
-#discharged(l, u) = (l = 0) \\
-#lower(l, u) = l, #upper(l, u) = u
+#(defcases #:op {#discharged(l, u) = (l = 0)} {#valid(l, u) = (l #lte u)} {#lower(l, u) = l} {#upper(l, u) = u})
 $$
 
-这些个运算可能被用于上下文里的剩余用量上, 这里定义剩余用量上的对应运算就是里面用量的运算的逐点版本, 如果逐点不能平凡定义, i.e. 变量集合不相等或者上下文里对应的变量类型不一样, 那就认为在这里会报错.
+$1^*$为了保证不会被并行用, 普通的use会耗尽, 需要下文的pin来做到多次使用. 这些个运算可能被用于上下文里的剩余用量上, 这里定义剩余用量上的对应运算就是里面用量的运算的逐点版本, 如果逐点不能平凡定义, i.e. 变量集合不相等或者上下文里对应的变量类型不一样, 那就认为在这里会报错.
+
+注意这里$#lte$有$1^*#lte#omega$, 允许这种弱化, 虽然显然但好像并没有那么平凡: 这里其实就是移除了$1^*$的不可并行限制而已.
 
 类型的用量计算规则也很朴素:
 
@@ -198,13 +203,13 @@ $$
 
 $$
 #(defrule {v-lam}
-    {#Capture(m, #Delta_1, #Delta_{cap}, #Delta_{keep})}
+    {#Capture(m, #Delta_1, #Delta_{cap}, #Delta', #Delta_{keep})}
     (: Gamma {x: A} ; {#Delta_{cap}} |- {e: B} -| {#Delta'} {x: m_x})
     {#discharged(m_x)} {#discharged(#Delta')} {#upper(m) #not= 0}
     ---
     (: Gamma ; {#Delta_1} |-v (elam {x} {e}) {A #{to m} B} -| {#Delta_{keep}}))
 #(defrule {v-fix}
-    {#Capture((l, #omega), #Delta_1, #Delta_{cap}, #Delta_{keep})}
+    {#Capture((l, #omega), #Delta_1, #Delta_{cap}, #Delta', #Delta_{keep})}
     (: Gamma {f: A #{to (0, #omega)} B} {x: A} ; {#Delta_{cap}} |- {e: B} -| {#Delta'} {f: m_f} {x: m_x})
     {#discharged(m_x)} {#discharged(#Delta')}
     ---
@@ -214,11 +219,25 @@ $$
 这里的谓词Capture的定义就是单纯的约束切分出来的用量:
 
 $$
-#Capture(m, #Delta_1, #Delta_{cap}, #Delta_{keep}) = #forall y #in #Delta_1,
-  #Delta_1(y) = #Delta_{cap}(y) #cdot m + #Delta_{keep}(y)
+#(let ((capCost #{opname capCost})
+       (par #{opname par})
+       (cnt #{opname cnt}))
+  {#{lines
+    #Capture(m, #Delta_1, #Delta_{cap}, #Delta', #Delta_{keep}) = \\
+      #capCost(m, #Delta_{cap}, #Delta') + #Delta_{keep} #lte #Delta_1 #land #valid(#Delta_{cap}) #land #valid(#Delta_{keep})} \\
+   #(defcases {capCost}
+     #'({(l_f, u_f), (l_c, u_c), (l', u')} {(l_f #cdot l_c, #par(u_f) #cdot u_c)#med(u_c #lte u')})
+     #'({(l_f, u_f), (l_c, u_c), (l', u')} {(l_f #cdot l_c, #cnt(u_f) #cdot u_c)#med(u' < u_c)})) \\
+   #(defcases #:op {0 #cdot u = 0} {1 #cdot u = u} {#omega #cdot u = #omega (u #not= 0)}) \\
+   #(defcases #:op {#par(1^*) = 1} {#par(u) = u (u #not= 1^*)}
+       {#cnt(1^*) = #omega} {#cnt(u) = u (u #not= 1^*)})})
 $$
 
-即, 切分出来的所有用量必须等于原始的用量, 而cap部分由于捕获的函数有$m$的用量, 所以乘$m$才是总用量, 这里用量的加法和乘法就是逐点按整数规则运算. 对于没有标注的部分, 这里约定用量默认在$#Delta_{cap}$里取得使$e$里的使用合法, i.e. 取所有路径的和的最小值, 虽然这一约定未必会用到. 这里也同时约定不管出于什么情况, 闭包里用过的变量就算是其捕获, 不论实际捕获了何种用量: 考虑`(absurd (some-bot)) (use y)`这样的代码, `y`捕获到的用量完全可以就是0.
+即, 切分出来的用量加起来必须满足原始的用量, 并且拆分之后两部分的用量必须仍然都合法. 合法要求是为了防止这种情况: $(1, 1)$拆成$(1, 0)$和$(0, 1)$, 然后用$#bot$吸收掉$(1, 0)$的部分, 从而偷渡掉使用义务; 而切分只要求满足不要求相等其实以必要性而言只是因为$1^*$在加法里没有补, 两边加起来可能不能正好凑满$1^*$的用量, 比如$(0, 1^*)$捕获在$(0, 1)$闭包里只能凑出$(0, 1)$用量, 审美上... 其实要求相等会更好, 虽然也有认为相等需要靠凑所以自然地要求满足用量就好的审美.
+
+计算闭包中的捕获在闭包的用量下最终会有何种用量比较复杂: 下界本身很平凡, 但是上界有$1^*$模态, 所以需要考虑区分并行和串行使用的问题.
+
+对于没有标注的部分, 这里约定用量默认在$#Delta_{cap}$里取得使$e$里的使用合法, i.e. 取所有路径的和的最小值, 并且尽量在$#Delta_{keep}$中取出合法的最大值来凑等号, 虽然这一约定未必会用到. 这里也同时约定不管出于什么情况, 闭包里用过的变量就算是其捕获, 不论实际捕获了何种用量: 考虑`(absurd (some-bot)) (use y)`这样的代码, `y`捕获到的用量完全可以就是0.
 
 函数的用量$m$并不直接由类型推导唯一确定, 这是刻意的, 考虑这种情况:
 
@@ -265,14 +284,14 @@ $$
 #(defrule {t-let}
     (: Gamma ; {R_1} rho |- {e_1: A} -| {R_2})
     (: Gamma {x: A} ; {R_2} |- {e_2: B} -| {R_3})
-    {#rho #not#in B}
+    {#rho < #reg(B)}
     ---
     (: Gamma ; {R_1} |- (elet {x} {e_1} {e_2}) {B} -| {R_3 #setminus #rho}))
 #(defrule {t-elim}
     (: Gamma ; {R_1} |-v {v: A + B} -| {R_2})
     (: Gamma {x_1: A} ; {R_2} rho |- {e_1: C} -| {R_3})
     (: Gamma {x_2: B} ; {R_2} rho |- {e_2: C} -| {R_4})
-    {#rho #not#in C}
+    {#rho < #reg(C)}
     ---
     (: Gamma ; {R_1} |- (eelim {v} {x_1} {e_1} {x_2} {e_2}) {C} -| {(R_3 #meet R_4) #setminus #rho}))
 $$
@@ -301,10 +320,15 @@ $$
 
 $$
 #(defsyn {Expr, for regions} #'({e_1} {e_2}) #'(pop-reg (eseq {e_1} {e_2}))) \\
+#(defrule {t-seq}
+    (: Gamma ; {#Delta_1} ; {R_1} |- {e_1: #top} -| {#Delta_2} ; {R_2})
+    (: Gamma ; {#Delta_2} ; {R_2} |- {e_2: A} -| {#Delta_3} ; {R_3})
+    ---
+    (: Gamma ; {#Delta_1} ; {R_1} |- (eseq {e_1} {e_2}) {A} -| {#Delta_3} ; {R_3}))
 #(defrule {t-popregion}
     ---
     (: Gamma ; Delta ; {R} rho |- {#pop-reg: #top}
-        -| {#Delta[#forall x#in#rho, x := (#lower(x), 0)]} ; {R}))
+        -| {#Delta[#forall x, #reg(#Gamma(x)) #lte #rho, x := (#lower(x), 0)]} ; {R}))
 $$
 
 这里所有的区域检查都只检查当前区域, 算是某种归纳法: 假设之前的都没问题, 那当前区域里最多有当前区域和外部区域的, 当前区域pop的时候失效的也只有当前区域里的, 所以也只需要处理掉当前区域里的, 剩下的部分也都没问题. 至于会不会误伤实际上正确的代码, 只能说类型系统就是用来误伤正确代码换取通过的代码都正确的.
@@ -318,11 +342,11 @@ irinquia的引用与rust一样只有简单的write^share, 毕竟模态系统也�
 类型和表达式的语法需要拓展一下, 用于引用, 也用于为区域加入的神秘妙妙小东西:
 
 $$
-#(defsyn {Type, for refs} #'({A} {#{text Usage} m} {#{text Region} #rho})
+#(defsyn {Type, for refs} #'({A} {#{text Usage } m} {#{text Region } #rho})
     #'({&[m, #rho] A} {#rhd_#rho A})) \\
-#(defsyn {Expr, for refs} #'({#{text Name} x} {#{text Value} v_1} {#{text Value} v_2} {#{text Region} #rho})
+#(defsyn {Expr, for refs} #'({#{text Name } x} {#{text Value } v_1} {#{text Value } v_2} {#{text Region } #rho})
     #'({v_1.*} {x.&_#rho} {x.&!_#rho} {#replace v_1 v_2} {#pin_#rho x})) \\
-#(defcases {tyUse} #'({&[m, #rho] A} {m}) #'({#rhd_#rho A} {#tyUse(A)}))
+#(defcases {tyUse} #'({&[m, #rho] A} {m}) #'({#rhd_#rho A} {(0, #upper(#tyUse(A)))}))
 $$
 
 引用和区域上的模态标注有时会省略, 如果它们容易看出的话, 同样的, 只省略一个的情况下一般写法会有足够的区分度(~~但愿如此~~). 以及取引用和pin上的区域标注多数时候会省略, 默认取在/pin在栈顶的区域上.
@@ -332,16 +356,21 @@ $$
 对于引用的部分, 基本的规则很简单, 也很直观:
 
 $$
-#(defrule {t-deref}
-    (: Gamma |-v {v: &A}) {#upper(#tyUse(A))=#omega}
+#unlocked(u, r) = (r = 0) #lor (u = #omega #land r = #omega) \\
+#(defrule {v-var}
+    {x: A #in #Gamma} {#use(#Delta(x)) = m} {#unlocked(#upper(#Delta(x)), R(x))}
     ---
-    (: Gamma |- {v.*: A}))
+    (: Gamma ; Delta ; {R} |-v {x: A} -| {#Delta[x := m]} ; {R}))
+#(defrule {t-deref}
+    (: Gamma ; {#Delta_1} |-v {v: &A} -| {#Delta_2}) {#upper(#tyUse(A))=#omega}
+    ---
+    (: Gamma ; {#Delta_1} |- {v.*: A} -| {#Delta_2}))
 #(defrule {t-ref-share}
-    {#upper(#Delta(x)) #not= 0} {x: A #in #Gamma} {#rho#in R} {R(x) #not= 1^*}
+    {#upper(#Delta(x)) #not= 0} {x: A #in #Gamma} {#rho#in R} {#rho #lte #min(#reg(A), #reg(x))} {R(x) #not= 1^*}
     ---
     (: Gamma ; Delta ; {R} |- {x.&_#rho: &[(0, #omega), #rho] A} -| Delta ; {R[#rho(x) := #omega]}))
 #(defrule {t-ref-mut}
-    {#upper(#Delta(x)) #not= 0} {x: A #in #Gamma} {#rho#in R} {R(x) = 0}
+    {#upper(#Delta(x)) #not= 0} {x: A #in #Gamma} {#rho#in R} {#rho #lte #min(#reg(A), #reg(x))} {R(x) = 0}
     ---
     (: Gamma ; Delta ; {R} |- {x.&!_#rho: &[(0, 1^*), #rho] A} -| Delta ; {R[#rho(x) := 1^*]}))
 #(defrule {t-replace}
@@ -357,6 +386,33 @@ $$
 
 区域模态基本是为了$1^*$用量加入的. 和用量模态一样, 一个类型的区域是其内生的, 绝大部分类型的区域都是全局区域, 只有引用和在泛型里带上区域这种类型会有非全局的区域. 把区域模态也变成内生主要是为了对称性, 完全可以有其他写法来解决同一个问题, 只是这么加一下会更优雅而已. 利用区域中为了引用加入的变量锁机制和类型上的$#rhd_#rho A$模态更改算子, 可以实现通过pin在一个区域内复制一个$1^*$用量变量的副本供函数调用和传递, 同时不破坏$1^*$用量的不共享性质, 于是独占引用可以利用这一机制传递. 允许独占引用传递当然有很多方案, 这一方式只是改动得少而相对比较契合irinquia的调性而已.
 
+$$
+#(defcases {reg}
+    #'(top {#global}) #'(bot {#global})
+    #'({A + B} {#min(#reg(A), #reg(B))})
+    #'({A #{to m,#rho} B} {#rho}) #'({&[m, #rho] A} {#rho})
+    #'({#rhd_#rho A} {#rho})) \\
+#(defcases #:op
+    {#rhd_#rho A = #error (#neg(#rho #lte #reg(A)))}
+    {#rhd_#rho #top = #top} {#rhd_#rho #bot = #bot}
+    {#rhd_#rho(A + B) = (#rhd_#rho A) + (#rhd_#rho B)}
+    {#rhd_{#rho_2}(#rhd_{#rho_1} A) = #rhd_{#rho_2} A}
+    {#rhd_#rho(&[m, #rho_0] A) = &[(0, #upper(m)), #rho] A}
+    {#rhd_#rho(A #{to m,#rho_0} B) = A #{to (0, #upper(m)),#rho} B}) \\
+#(defrule {t-pin}
+    {1^* #lte #upper(#Delta(x))} {x: A #in #Gamma} {#rho #in R} {#rho #lte #reg(x)} {R(x) = 0}
+    ---
+    (: Gamma ; Delta ; {R} |- {#pin_#rho x: #rhd_#rho A} -| Delta ; {R[#rho(x) := 1^*]}))
+#(defrule {v-lam}
+    {#Capture(m, #Delta_1, #Delta_{cap}, #Delta', #Delta_{keep})}
+    {#forall y #in #Delta_{cap}, #upper(#Delta_{cap}(y)) #not= 0 #implies #unlocked(#upper(#Delta_1(y)), R(y))}
+    {#rho_f = #min_{#upper(#Delta_{cap}(y)) #not= 0} \{#reg(#Gamma(y))\}}
+    (: Gamma {x: A} ; {#Delta_{cap}} ; {#emptyset} |- {e: B} -| {#Delta'} {x: m_x} ; {R_{out}})
+    {R_{out} #in \{#emptyset, R_#bot\}} {#discharged(m_x)} {#discharged(#Delta')} {#upper(m) #not= 0}
+    ---
+    (: Gamma ; {#Delta_1} ; {R} |-v (elam {x} {e}) {A #{to m,#rho_f} B} -| {#Delta_{keep}} ; {R}))
+$$
+
 #{todo 补完区域模态相关的规则}
 
 ## 行为世界: 签名和袋鼠
@@ -366,12 +422,13 @@ $$
 协议的二分图里, 这里约定节点其实只是在结构上用于聚合边, 而边对应在某一端执行的代码: 作为一个会话类型的协议, 当然地会话的建模分为两端, 一端是会话的发起者~~(styx/冥河)~~, 一端定义如何回应发起者的请求~~(lethe/忘川)~~, 以及也许向发起端发送请求. 不少东西对两端对称, 此时会有此岸/彼岸的称呼. 在数学上, 两端的定义是完全一样的:
 
 $$
-#{text Node}(N) ::= \{ l_i(A_i) #leadsto X_i (X_i#in N); r_j: A_j #to B_j \} | #bot \\
-#{text Sig} ::= (M, P, D, p_0) #{text where } \\
+#{text Node}(N) ::= \{ l_i(A_i) #leadsto X_i (X_i#in N); r_j: A_j #to B_j \} \mid #bot \\
+#{lines
+  #{text Sig} ::= (M, P, D, p_0)#med#{text where } \\
   M : #{text Kind} \\
   P : #{text Name} #to #{text Node}(D) \\
   D : #{text Name} #to #{text Node}(P) \\
-  p_0 #in #dom(P)
+  p_0 #in #dom(P)}
 $$
 
 每个节点都包含两部分边, 到对端节点的和自环的, 都通过边的名称来索引, i.e. 定义里的$l_i, r_i$, 并且都接受参数, i.e. 定义里的$A_i, A_j$, 这里的参数为了演算简洁起见只用了一个类型, 编码实际代码的时候会用tuple解决多参问题, 而实际实现的时候干脆就是真的多参. 对于到对端节点的边, 结果只需要是对端的节点; 而对于自环边, 结果就是其返回类型.
@@ -391,9 +448,9 @@ $$
 演算里的所有行和行约束都只是简单的存在性约束, 并且行是词法控制的栈. 有那么几个相关的定义:
 
 $$
-#(defsyn {Expr, rows} #'({e} {#{text Name} x} {#{text Value} v})
+#(defsyn {Expr, rows} #'({e} {#{text Name } x} {#{text Value } v})
     #'((with-row {x} {v} {e}) {#get-row x})) \\
-#(defsyn {Row} #'({E} {#{text row tail} #vareps} {#{text type annotation} x: A})
+#(defsyn {Row} #'({E} {#{text row tail } #vareps} {#{text type annotation } x: A})
     #'(emptyset vareps {E, x: A})) \\
 #(defcases #:op {(E, x: A)(x) = A} {(E, y: B)(x) = E(x) (y#not=x)} {#vareps(x) = #emptyset(x) = #error}) \\
 #(defcases #:op {#emptyset#subseteq E} {#vareps#subseteq E = #vareps#in E}
@@ -406,7 +463,7 @@ $$
 
 $$
 #(defrule {t-with-row}
-    (: Gamma |-v {v: A}) (: Gamma ; {E} {x: A} |- {e: B})
+    (: Gamma |-v {v: A}) {#tyUse(A) = (0, #omega)} {#reg(A) = #global} (: Gamma ; {E} {x: A} |- {e: B})
     ---
     (: Gamma ; {E} |- (with-row {x} {v} {e}) {B}))
 #(defrule {t-get-row}
@@ -442,7 +499,7 @@ irinquia的行没有做复杂的东西, 包括交换/帧规则, 或者捕获之�
 囿于native的限制, irinquia只做一阶泛型. 想要高阶泛型可以去隔壁gc/image世界加拓展: 那里的限制比较稀薄, 也不很查具体挡住泛型的这些东西. 当然除了native不好单态化/栈上直接传值之外, 高阶泛型还有一堆问题, 比如region天然子类型所以直接吃soundness问题, 以及类型推导不可判定, 让很多就是为了类型推导做出的语言妥协非常尴尬.
 
 $$
-#(defsyn {Type, generics} #'({#{text Kind} K} {F} {#{text Name} x}) #'({#Sum_{x: K} F(x)} {#Prod_{x: K} F(x)))
+#(defsyn {Type, generics} #'({#{text Kind } K} {F} {#{text Name } x}) #'({#Sum_{x: K} F(x)} {#Prod_{x: K} F(x)}))
 $$
 
 虽然这里可用的kind其实在不同情况下很受限:

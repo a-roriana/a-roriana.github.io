@@ -419,7 +419,7 @@ function renderMath() {
 // and a name -- but only while it really overflows (re-checked on resize and
 // once fonts have loaded), to avoid pointless tab stops.
 const SCROLL_SELECTOR =
-  "pre.sourceCode, .math-block, .math.display, .rule-concl, .bnf-lhs, .table-wrap";
+  "pre.sourceCode, .math-block, .math.display:not(.math-block .math.display), .table-wrap";
 
 function scrollLabel(el) {
   if (el.matches("pre.sourceCode")) return "代码（可横向滚动）";

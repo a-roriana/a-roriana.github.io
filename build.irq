@@ -1,23 +1,23 @@
-;;; blog/build.irq — the blog's `(project ...)` manifest.
+;;; blog/build.irq — the blog's standalone `buildsys` manifest.
 ;;;
-;;; The builder executable is `cli.irq` over the `builder/` library; the
-;;; document DSL and Markdown renderer come from the sibling `doc/` repository
-;;; as `(dep doc #:path "../doc")`.  The improved build DSL reads
-;;; `../doc/build.irq` and expands that clause into `-M doc=../doc/src`, so
-;;; `(import doc:markdown)` / `(import doc:dsl)` resolve without any hard-coded
-;;; relative module path.
+;;; Run from this directory (or via `./blog/build.sh`):
 ;;;
-;;; Run from this directory (the paths are relative to it):
-;;;
-;;;   irq build.irq --build -o target/blog-manifest
-;;;   ./target/blog-manifest
+;;;   ../build/target/bin/irq-build --plan
+;;;   ../build/target/bin/irq-build --mode image --plan
+;;;   ../build/target/bin/irq-build
 ;;;   ./target/bin/blog -c -j 4
 
-(import std/build)
+(module manifest)
 
-(project "blog" #:version "0.1.0"
-  (dep doc #:path "../doc")
-  (lib builder #:root "builder" #:module-root "builder")
-  (exe blog #:root "cli.irq" #:deps (doc)
-                #:link-flags "-lpthread")
-  (step "default" (println "blog: builder linked")))
+(import buildsys:graph)
+(import buildsys:exec)
+
+(define #:pub [(build) BuildGraph]
+  (let ((g (buildsys:new "blog" "0.1.0")))
+    (begin
+      (buildsys:dep! g "doc" "../doc")
+      (buildsys:dep! g "img" "../image")
+      (buildsys:lib! g "builder" "builder" "builder" "")
+      (buildsys:exe! g "blog" "cli.irq" "" "builder doc img" "" "-ldl -lpthread")
+      (buildsys:step! g "default" (lambda () (println "blog: builder linked")))
+      g)))

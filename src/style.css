@@ -738,14 +738,16 @@ div.sourceCode:hover .copy-btn,
   .copy-btn { opacity: 0.8; }
 }
 
-/* display math: scrolls sideways, breathes vertically */
+/* display math: whole block scrolls sideways when genuinely needed, breathes vertically */
 .math-block {
   margin: 1.6rem 0;
-  padding: 0.5rem 0.9rem;
+  padding: 0.65rem 0.9rem;
   background: var(--math-bg);
   border: 1px solid var(--line);
   border-radius: 10px;
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
 .math-block:not(:has(.math-row)) { display: none; }
 .math.display {
@@ -768,6 +770,9 @@ div.sourceCode:hover .copy-btn,
 .math-block .math.display {
   --cover: var(--math-bg);
   margin: 0;
+  padding: 0.35rem 0.2rem;
+  overflow: visible;
+  background: none;
 }
 
 /* Flow layout, built by index.js from an `irqmath` block: every rule / clause
@@ -779,7 +784,9 @@ div.sourceCode:hover .copy-btn,
   display: flex;
   flex-direction: column;
   gap: var(--flow-gap-y);
-  padding: 0.5rem 0;
+  width: fit-content;
+  min-width: 100%;
+  padding: 0.35rem 0;
 }
 .math-flow:has(.rule) {
   --flow-gap-x: 2rem;
@@ -818,7 +825,7 @@ div.sourceCode:hover .copy-btn,
  * overflowing. */
 .rule {
   display: inline-grid;
-  grid-template-columns: minmax(0, auto) auto;
+  grid-template-columns: minmax(min-content, auto) auto;
   grid-template-rows: auto auto auto;
   column-gap: 0.7rem;
   max-width: 100%;
@@ -831,11 +838,15 @@ div.sourceCode:hover .copy-btn,
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
+  justify-content: safe center;
   align-items: flex-end;
-  gap: 0.25rem 1.7rem;
-  padding: 0 0.4rem 0.22rem;
+  gap: 0 1.2rem;
+  padding: 0 0.15rem 0.07rem;
 }
 .rule-premises:empty { display: none; }
+.rule-premises > .math {
+  padding: 0.15rem 0.25rem;
+}
 .rule-bar {
   grid-column: 1;
   grid-row: 2;
@@ -847,9 +858,6 @@ div.sourceCode:hover .copy-btn,
   display: block;
   padding: 0.2rem 0.4rem 0.2rem;
   text-align: center;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: thin;
 }
 .rule-name {
   grid-column: 2;
@@ -886,7 +894,10 @@ div.sourceCode:hover .copy-btn,
   align-items: baseline;
   gap: 0.1rem 0.7rem;
 }
-.bnf-lhs { flex: 0 1 auto; max-width: 100%; overflow-x: auto; }
+.bnf-lhs {
+  flex: 0 1 auto;
+  padding: 0.12rem 0.2rem;
+}
 .bnf-alts {
   flex: 1 1 16rem;
   min-width: 0;
@@ -1144,7 +1155,7 @@ tbody tr:hover td { background: var(--accent-soft); }
   footer { margin-left: -0.3rem; margin-right: -0.3rem; }
   .replized-content { padding: 0.4rem 0.7rem; }
   pre.sourceCode { padding: 0.7rem 0.7rem 0.7rem 0.6rem; }
-  .math-block { margin-left: -0.4rem; margin-right: -0.4rem; padding: 0.3rem 0.5rem; }
+  .math-block { margin-left: -0.4rem; margin-right: -0.4rem; padding: 0.5rem 0.6rem; }
   blockquote { padding-left: 2rem; }
   #index-content > article { margin-left: 0; }
 }

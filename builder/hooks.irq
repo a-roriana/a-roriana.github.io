@@ -31,8 +31,18 @@
   (let ((d (path-dirname rel)))
     (if (str= d ".") "" d)))
 
+(define [(is-doc-index? [rel String]) Bool]
+  (let ((b (path-basename rel)))
+    (or (str= b "index.md") (str= b "index.irq.md"))))
+
+(define [(doc-out-rel [rel String]) String]
+  (let ((n (str-len rel)))
+    (if (and (>= n 7) (str-suffix? rel ".irq.md"))
+        (str-concat (str-sub rel 0 (- n 7)) ".html")
+        (path-replace-ext rel ".html"))))
+
 (define [(default-title [rel String]) String]
-  (if (str= (path-basename rel) "index.md")
+  (if (is-doc-index? rel)
       (let ((d (dir-rel rel)))
         (if (= (str-len d) 0) "首页" (path-basename d)))
       "无题"))
@@ -50,10 +60,9 @@
 (define #:pub [(markdown-hook-render-with [ctx HookCtx] [src-text String]
                                           [setup (fn Env Unit)]) HookState]
   (let ((src-path (path-join (. ctx src) (. ctx rel)))
-        (out-rel (path-replace-ext (. ctx rel) ".html"))
-        (out-path (path-join (. ctx out) (path-replace-ext (. ctx rel) ".html")))
-        (is-index (or (str= (path-basename (. ctx rel)) "index.md")
-                      (str= (path-basename (. ctx rel)) "index.irqdoc")))
+        (out-rel (doc-out-rel (. ctx rel)))
+        (out-path (path-join (. ctx out) (doc-out-rel (. ctx rel))))
+        (is-index (is-doc-index? (. ctx rel)))
         (r (md-render-with setup src-text)))
     (let ((title (page-title-of r (. ctx rel)))
           (m (. r meta)))
