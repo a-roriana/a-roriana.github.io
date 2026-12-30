@@ -12,6 +12,14 @@ irinquia的演算是很简单的按值调用ANF, 加上必要的模态, 区域, 
 #(define (eelim v x1 e1 x2 e2) {#{kw elim}#(paren {#v;#med#x1.#thin#e1;#med#x2.#thin#e2})})
 #(define (eseq e1 e2) {#e1#med;#med#e2})
 #(define (with-row x v e) {#{kw with-row}#med#x = #v#med#{kw in}#med#e})
+#(define (with-alg x v e) {#{kw with-alg}#med#x = #v#med#{kw in}#med#e})
+#(define (call-alg x e H) {#{kw call/alg}#med#x#med\{#{kw start}.#thin#e;#med#H\}})
+#(define alg #{kw alg})
+#(define (efix-alg x H) {#{kw fix-alg}#med#x.#thin#H})
+#(define call-tail #{kw call/tail})
+#(define Handle #{opname Handle})
+#(define Cont #{opname Cont})
+#(define cont #{opname cont})
 #(define unit #{kw unit})
 #(define inl #{opname inl})
 #(define inr #{opname inr})
@@ -417,23 +425,85 @@ $$
 
 ## 行为世界: 签名和袋鼠
 
-行为世界里其实只有很简单的二分图协议, 实现协议的代数, row, 临时在row里安装代数的with-alg, 以及调用row里的代数/方法的call/alg. 效用, 普通的方法集合之类的各种常见应用都很容易模拟出来.
+行为世界里其实只有很简单的二分图协议, 实现协议的代数, row, 临时在row里安装代数的with-alg, 以及调用row里的代数/方法的call/alg. 效用, 普通的方法集合之类的各种常见应用都很容易模拟出来. 这种稍微复杂点的session type协议的好处是其实可以吞掉一切effect控制流, 函数, 和别的复杂东西, 统统用纯粹而统一的协议代替, 这样所有非局部控制流就可以用同一套优化/策略选择系统, 并且elab或者做什么的时候也不需要考虑一堆分立的复杂东西.
 
-协议的二分图里, 这里约定节点其实只是在结构上用于聚合边, 而边对应在某一端执行的代码: 作为一个会话类型的协议, 当然地会话的建模分为两端, 一端是会话的发起者~~(styx/冥河)~~, 一端定义如何回应发起者的请求~~(lethe/忘川)~~, 以及也许向发起端发送请求. 不少东西对两端对称, 此时会有此岸/彼岸的称呼. 在数学上, 两端的定义是完全一样的:
+协议的二分图里, 这里约定节点其实只是在结构上用于聚合边, 而边对应在某一端执行的代码: 作为一个会话类型的协议, 当然地会话的建模分为两端, 一端是会话的发起者~~(styx/冥河)~~, 一端定义如何回应发起者的请求~~(lethe/忘川)~~, 以及也许向发起端发送请求. 不少东西对两端对称, 此时会有此岸/彼岸的称呼, 表示当前所在的一端/另一端. 在数学上, 两端的定义是完全一样的:
 
 $$
-#{text Node}(N) ::= \{ l_i(A_i) #leadsto X_i (X_i#in N); r_j: A_j #to B_j \} \mid #bot \\
+#{text Node}(N) ::= \{ l_i(A_i) #leadsto X_i (X_i #in N) \} \mid #bot \\
 #{lines
-  #{text Sig} ::= (M, P, D, p_0)#med#{text where } \\
-  M : #{text Kind} \\
-  P : #{text Name} #to #{text Node}(D) \\
-  D : #{text Name} #to #{text Node}(P) \\
-  p_0 #in #dom(P)}
+  #{text Sig} ::= (P, D, p_0)#med#{text where } \\
+  V_P #cap V_D = #emptyset \\
+  P : V_P #to #{text Node}(V_D) \\
+  D : V_D #to #{text Node}(V_P) \\
+  p_0 #in V_P}
 $$
 
-每个节点都包含两部分边, 到对端节点的和自环的, 都通过边的名称来索引, i.e. 定义里的$l_i, r_i$, 并且都接受参数, i.e. 定义里的$A_i, A_j$, 这里的参数为了演算简洁起见只用了一个类型, 编码实际代码的时候会用tuple解决多参问题, 而实际实现的时候干脆就是真的多参. 对于到对端节点的边, 结果只需要是对端的节点; 而对于自环边, 结果就是其返回类型.
+边自己在每个节点上通过名称来索引, i.e. 定义里的$l_i$, 并且都接受参数, i.e. 定义里的$A_i$, 这里的参数出于简洁都只用了一个类型, 协议里不大能currying, 所以需要多参的时候演算里会用tuple包, 而实际实现里本来就有真的多参. 协议里的边都是直接跳出, 毕竟结构上在一条边里跳到另一条边后, 并没有直接的返回跳出点这种操作.
 
-这里的Sig是个抽象的Kind/Type 2, 具体的签名需要符合这一形状, 而签名本身则是单独的类型, 代数是对应的签名的实例.
+这里的Sig是个抽象的Kind/Type 2, 具体的签名需要符合这一形状. 每个具体签名本身是一个类型, 而每个代数实例是对应的值.
+
+$$
+#(defsyn {Kind} #'({K}) #'({#{text Type}} {#{text Unsized}} {#{text Sig}})) \\
+#{text Sig} <: #{text Type} <: #{text Unsized} \\
+#(defsyn {Type, protocols} #'({S} {R} {E})
+    #'({S[R, E]} {#Handle(S)})) \\
+#(defsyn {Ctx, protocols} #'({#{text NodeSet } U})
+    #'({#Gamma, #cont: #Cont_S^U[q, B]})) \\
+#(defsyn {Handler} #'({H} {q} {l} {x} {e}) #'({\{ q.l(x).#thin e \}})) \\
+#(defsyn {Value, protocols} #'({v} {H} {x}) #'({#alg#med H} (efix-alg {x} {H}))) \\
+#(defsyn {Expr, protocols} #'({e} {x} {v} {l} {H})
+    #'((with-alg {x} {v} {e}) (call-alg {x} {e_0} {H}) {#call-tail l#med v}))
+$$
+
+$$
+#{lines
+  #Gamma; E #vdash_h H : (S, #{text Src}, U_{opp}, B) #equiv #forall u #in #{text Src},#med (l(A) #leadsto q) #in S(u): \\
+  (S(q) = \{ ... \} #implies (q.l(x).#thin e) #in H #land (#Gamma #setminus \{#cont\}), x: A, #cont: #Cont_S^{U_{opp}}[q, B]; E #vdash e: B) \\
+  #land (S(q) = #bot #implies (q.l(x).#thin e) #in H #land (#Gamma #setminus \{#cont\}), x: A; E #vdash e: B)}
+$$
+
+$$
+#(defrule {v-alg}
+    {#Gamma #setminus \{#cont\}; E_{alg} #vdash_h H_D : (S, V_P, V_P, R)}
+    ---
+    (: Gamma |-v {#alg#med H_D: S[R, E_{alg}]}))
+#(defrule {v-fix-alg}
+    {#Gamma #setminus \{#cont\}; E_{alg}, x: #Handle(S) #vdash_h H_D : (S, V_P, V_P, R)}
+    ---
+    (: Gamma |-v (efix-alg {x} {H_D}) {S[R, E_{alg}]}))
+#(defrule {t-with-alg}
+    (: Gamma |-v {v: S[R, E_{alg}]})
+    {E_{alg} #subseteq E}
+    {R #in \{#bot, B\}}
+    (: {#Gamma #setminus \{#cont\}} ; {E} {x: #Handle(S)} |- {e: B})
+    ---
+    (: Gamma ; {E} |- (with-alg {x} {v} {e}) {B}))
+#(defrule {t-call-alg}
+    {E(x) = #Handle(S)}
+    {U #subseteq V_D}
+    (: {#Gamma #setminus \{#cont\}} {#cont: #Cont_S^U[p_0, C]} ; {E} |- {e_0: C})
+    {#Gamma #setminus \{#cont\}; E #vdash_h H_P : (S, U, U, C)}
+    ---
+    (: Gamma ; {E} |- (call-alg {x} {e_0} {H_P}) {C}))
+#(defrule {t-call-tail}
+    {#cont: #Cont_S^U[q, B] #in #Gamma}
+    {(l(A) #leadsto X) #in S(q)}
+    {X #in U}
+    (: Gamma |-v {v: A})
+    ---
+    (: Gamma ; {E} |- {#call-tail l#med v: B}))
+#(defrule {t-let}
+    (: {#Gamma #setminus \{#cont\}} ; {E} |- {e_1: A})
+    (: Gamma {x: A} ; {E} |- {e_2: B})
+    ---
+    (: Gamma ; {E} |- (elet {x} {e_1} {e_2}) {B}))
+#(defrule {t-seq}
+    (: {#Gamma #setminus \{#cont\}} ; {E} |- {e_1: #top})
+    (: Gamma ; {E} |- {e_2: B})
+    ---
+    (: Gamma ; {E} |- (eseq {e_1} {e_2}) {B}))
+$$
 
 对于签名的一些处理要求考虑图论的性质, 比如桥边上可以开始跨边的region, 延续到整个会话结束.
 
