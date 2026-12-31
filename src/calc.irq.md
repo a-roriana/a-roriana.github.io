@@ -12,12 +12,9 @@ irinquia的演算是很简单的按值调用ANF, 加上必要的模态, 区域, 
 #(define (eelim v x1 e1 x2 e2) {#{kw elim}#(paren {#v;#med#x1.#thin#e1;#med#x2.#thin#e2})})
 #(define (eseq e1 e2) {#e1#med;#med#e2})
 #(define (with-row x v e) {#{kw with-row}#med#x = #v#med#{kw in}#med#e})
-#(define (with-alg x v e) {#{kw with-alg}#med#x = #v#med#{kw in}#med#e})
+#(define (ealg x H e) {#{kw alg}#med#x = #H#med#{kw in}#med#e})
 #(define (call-alg x e H) {#{kw call/alg}#med#x#med\{#{kw start}.#thin#e;#med#H\}})
-#(define alg #{kw alg})
-#(define (efix-alg x H) {#{kw fix-alg}#med#x.#thin#H})
 #(define call-tail #{kw call/tail})
-#(define Handle #{opname Handle})
 #(define Cont #{opname Cont})
 #(define cont #{opname cont})
 #(define unit #{kw unit})
@@ -36,6 +33,8 @@ irinquia的演算是很简单的按值调用ANF, 加上必要的模态, 区域, 
 #(define unlocked #{opname unlocked})
 #(define error #{opname error})
 #(define pop-reg #{opname pop-reg})
+#(define open-reg #{opname open-reg})
+#(define Reg #{opname Reg})
 #(define replace #{opname replace})
 #(define pin #{opname pin})
 #(define get-row #{opname get-row})
@@ -444,46 +443,34 @@ $$
 这里的Sig是个抽象的Kind/Type 2, 具体的签名需要符合这一形状. 每个具体签名本身是一个类型, 而每个代数实例是对应的值.
 
 $$
-#(defsyn {Kind} #'({K}) #'({#{text Type}} {#{text Unsized}} {#{text Sig}})) \\
-#{text Sig} <: #{text Type} <: #{text Unsized} \\
-#(defsyn {Type, protocols} #'({S} {R} {E})
-    #'({S[R, E]} {#Handle(S)})) \\
+#(defsyn {Type, protocols} #'({S} {E}) #'({S[E]})) \\
 #(defsyn {Ctx, protocols} #'({#{text NodeSet } U})
     #'({#Gamma, #cont: #Cont_S^U[q, B]})) \\
 #(defsyn {Handler} #'({H} {q} {l} {x} {e}) #'({\{ q.l(x).#thin e \}})) \\
-#(defsyn {Value, protocols} #'({v} {H} {x}) #'({#alg#med H} (efix-alg {x} {H}))) \\
 #(defsyn {Expr, protocols} #'({e} {x} {v} {l} {H})
-    #'((with-alg {x} {v} {e}) (call-alg {x} {e_0} {H}) {#call-tail l#med v}))
+    #'((ealg {x} {H} {e}) (call-alg {x} {e_0} {H}) {#call-tail l#med v}))
 $$
 
 $$
 #{lines
-  #Gamma; E #vdash_h H : (S, #{text Src}, U_{opp}, B) #equiv #forall u #in #{text Src},#med (l(A) #leadsto q) #in S(u): \\
-  (S(q) = \{ ... \} #implies (q.l(x).#thin e) #in H #land (#Gamma #setminus \{#cont\}), x: A, #cont: #Cont_S^{U_{opp}}[q, B]; E #vdash e: B) \\
+  #Gamma; E #vdash_h H : (S, U, B) #equiv #forall u #in U,#med (l(A) #leadsto q) #in S(u): \\
+  (S(q) = \{ ... \} #implies (q.l(x).#thin e) #in H #land (#Gamma #setminus \{#cont\}), x: A, #cont: #Cont_S^U[q, B]; E #vdash e: B) \\
   #land (S(q) = #bot #implies (q.l(x).#thin e) #in H #land (#Gamma #setminus \{#cont\}), x: A; E #vdash e: B)}
 $$
 
 $$
-#(defrule {v-alg}
-    {#Gamma #setminus \{#cont\}; E_{alg} #vdash_h H_D : (S, V_P, V_P, R)}
+#(defrule {t-alg}
+    {B_D #in \{#bot, B\}}
+    {#Gamma; E_{alg}, x: S[E_{alg}] #vdash_h H_D : (S, V_P, B_D)}
+    (: {#Gamma #setminus \{#cont\}} {x: S[E_{alg}]} ; {E} |- {e: B})
     ---
-    (: Gamma |-v {#alg#med H_D: S[R, E_{alg}]}))
-#(defrule {v-fix-alg}
-    {#Gamma #setminus \{#cont\}; E_{alg}, x: #Handle(S) #vdash_h H_D : (S, V_P, V_P, R)}
-    ---
-    (: Gamma |-v (efix-alg {x} {H_D}) {S[R, E_{alg}]}))
-#(defrule {t-with-alg}
-    (: Gamma |-v {v: S[R, E_{alg}]})
-    {E_{alg} #subseteq E}
-    {R #in \{#bot, B\}}
-    (: {#Gamma #setminus \{#cont\}} ; {E} {x: #Handle(S)} |- {e: B})
-    ---
-    (: Gamma ; {E} |- (with-alg {x} {v} {e}) {B}))
+    (: Gamma ; {E} |- (ealg {x} {H_D} {e}) {B}))
 #(defrule {t-call-alg}
-    {E(x) = #Handle(S)}
+    {E(x) = S[E_{alg}]}
+    {E_{alg} #subseteq E}
     {U #subseteq V_D}
     (: {#Gamma #setminus \{#cont\}} {#cont: #Cont_S^U[p_0, C]} ; {E} |- {e_0: C})
-    {#Gamma #setminus \{#cont\}; E #vdash_h H_P : (S, U, U, C)}
+    {#Gamma; E #vdash_h H_P : (S, U, C)}
     ---
     (: Gamma ; {E} |- (call-alg {x} {e_0} {H_P}) {C}))
 #(defrule {t-call-tail}
@@ -506,6 +493,13 @@ $$
 $$
 
 对于签名的一些处理要求考虑图论的性质, 比如桥边上可以开始跨边的region, 延续到整个会话结束.
+
+$$
+#{lines
+  e#med#dom#med w #equiv #forall \pi : p_0 #leadsto^* w,#med e #in \pi \\
+  #Reg(w) = [ #rho_e \mid e#med#dom#med w ] \\
+  #forall e' = (u', l'(A') #leadsto v'),#med #rho_e #in A' #implies e#med#dom#med v'}
+$$
 
 #{todo 其实还有一堆需要决定的地方, 比如, 通向非终结节点的边不是很需要在乎类型, 因为参数就是另一边的代码块的起始, 但是通向终结节点的边需要带整个对端call/alg或者with-sig的返回值, 并且显然这个返回值需要保持一致, 这一点很脑壳疼. 而且signature应该是定义图结构, 这里好像并不是那么有定义图结构的样子. 事实上之前还有结合图分析, 允许call/alg根据进入节点的不同在可以区分的终结节点里使用不同类型的想法, 但这些好像都好复杂, 都需要再思考一下. 抽象的Signature是个Type 2, 因为具体的签名才是Type, 代数本身是某个具体签名的实例.
 
@@ -564,6 +558,78 @@ irinquia的行没有做复杂的东西, 包括交换/帧规则, 或者捕获之�
 
 ## ~~两大世界体系的对话~~
 
+$$
+#(defsyn {Type, modal protocols} #'({S} {m} {#rho} {E}) #'({S[m, #rho, E]})) \\
+#(defsyn {Expr, graph regions} #'({e} {#rho_e}) #'({#open-reg #rho_e})) \\
+#(defcases {tyUse} #'({S[m, #rho, E]} {m})) \\
+#(defcases {reg} #'({S[m, #rho, E]} {#rho})) \\
+#rhd_#rho(S[m, #rho_0, E]) = S[(0, #upper(m)), #rho, E] (#rho #lte #rho_0)
+$$
+
+$$
+#{lines
+  #Gamma; #Delta; L; E #vdash_h H : (S, U, B) #dashv #Delta_{out}; R_{out} #equiv #forall u #in U,#med (l(A) #leadsto q) #in S(u): \\
+  (S(q) = \{ ... \} #implies (q.l(x).#thin e) #in H #land (#Gamma #setminus \{#cont\}), x: A, #cont: #Cont_S^U[q, B]; #Delta, x: #tyUse(A), #cont: (1, 1); #Reg_L(q); E #vdash e: B #dashv #Delta_q, x: m_x, #cont: m_k; R_q #land #discharged(m_x) #land #discharged(m_k)) \\
+  #land (S(q) = #bot #implies (q.l(x).#thin e) #in H #land (#Gamma #setminus \{#cont\}), x: A; #Delta, x: #tyUse(A); #Reg_L(q); E #vdash e: B #dashv #Delta_q, x: m_x; R_q #land #discharged(m_x) #land #forall #rho_e #in #Reg(q),#med #rho_e #not#in B) \\
+  #land #Delta_{out} = #meet_q #Delta_q #land R_{out} = #meet_q (R_q #setminus #Reg(q))}
+$$
+
+$$
+#(defrule {t-alg}
+    {#Capture(m, #Delta_1, #Delta_{cap}, #Delta', #Delta_{keep})}
+    {#forall y #in #Delta_{cap}, #upper(#Delta_{cap}(y)) #not= 0 #implies #unlocked(#upper(#Delta_1(y)), R_1(y))}
+    {#rho_{cap} = #min_{#upper(#Delta_{cap}(y)) #not= 0} \{#reg(#Gamma(y))\}}
+    {B_D #in \{#bot, B\}}
+    {B_D = #bot #implies #rho_a = #rho_{cap} #land R_e = R_1}
+    {B_D = B #implies #rho_a = #min(#rho_{cap}, #rho_{alg}) #land R_e = (R_1, #rho_{alg}) #land #rho_{alg} #not#in B}
+    {m_{self} = (#{text if } #upper(m) = #omega #{text then } (0, #omega) #{text else } (0, 0))}
+    {#Gamma; #Delta_{cap}, x: m_{self}; L; E_{alg}, x: S[m, #rho_a, E_{alg}] #vdash_h H_D : (S, V_P, B_D) #dashv #Delta', x: m_x; R_{out}}
+    {#discharged(#Delta')} {R_{out} #in \{#emptyset, R_#bot\}} {#upper(m) #not= 0}
+    (: {#Gamma #setminus \{#cont\}} {x: S[m, #rho_a, E_{alg}]} ; {#Delta_{keep}} {x: m} ; {R_e} ; {E} |- {e: B} -| {#Delta_2} {x: m'_x} ; {R_2})
+    {#discharged(m'_x)}
+    ---
+    (: Gamma ; {#Delta_1} ; {R_1} ; {E} |- (ealg {x} {H_D} {e}) {B} -| {#Delta_2} ; {R_2 #setminus #rho_{alg}}))
+#(defrule {t-with-row}
+    (: Gamma ; {#Delta_1} ; {R_1} |-v {v: A} -| {#Delta_2} ; {R_1})
+    {#reg(A) #in R_1 #cup \{#global\}}
+    (: Gamma ; {#Delta_2} {x: #tyUse(A)} ; {R_1} ; {E} {x: A} |- {e: B} -| {#Delta_3} {x: m_x} ; {R_2})
+    {#discharged(m_x)}
+    ---
+    (: Gamma ; {#Delta_1} ; {R_1} ; {E} |- (with-row {x} {v} {e}) {B} -| {#Delta_3} ; {R_2}))
+#(defrule {t-get-row}
+    {E(x) = A} {#reg(A) #in R #cup \{#global\}} {#use(#Delta(x)) = m}
+    ---
+    (: Gamma ; Delta ; {R} ; {E} |- {#get-row x: A} -| {#Delta[x := m]} ; {R}))
+#(defrule {t-call-alg}
+    {E(x) = S[m, #rho_a, E_{alg}]} {#rho_a #in R_1 #cup \{#global\}} {E_{alg} #subseteq E} {U #subseteq V_D}
+    {#use(#Delta_1(x)) = m_{in}}
+    (: {#Gamma #setminus \{#cont\}} {#cont: #Cont_S^U[p_0, C]} ; {#Delta_1[x := m_{in}]} {#cont: (1, 1)} ; {R_1} ; {E} |- {e_0: C} -| {#Delta_{mid}} {#cont: m_k} ; {R_{mid}})
+    {#discharged(m_k)}
+    {#Gamma; #Delta_{mid}; L; E #vdash_h H_P : (S, U, C) #dashv #Delta_{out}; R_{out}}
+    {#Delta_2 = (#{text if } #upper(#Delta_1(x)) = 1^* #{text then } #Delta_{out}[x := (0, 1^*)] #{text else } #Delta_{out})}
+    ---
+    (: Gamma ; {#Delta_1} ; {R_1} ; {E} |- (call-alg {x} {e_0} {H_P}) {C} -| {#Delta_2} ; {R_{out}}))
+#(defrule {t-open-reg}
+    {#cont: #Cont_S^U[q, B] #in #Gamma}
+    {e = (l(A) #leadsto X) #in S(q)}
+    {e#med#dom#med X}
+    {#rho_e #not#in R}
+    ---
+    (: Gamma ; Delta ; {R} ; {E} |- {#open-reg #rho_e: #top} -| Delta ; {R} {(#rho_e, #emptyset)}))
+#(defrule {t-call-tail}
+    {#cont: #Cont_S^U[q, B] #in #Gamma}
+    {#use(#Delta_1(#cont)) = (0, 0)}
+    {(l(A) #leadsto X) #in S(q)}
+    {X #in U}
+    (: Gamma ; {#Delta_1[#cont := (0, 0)]} ; {R_1} |-v {v: A} -| {#Delta_2} ; {R_1})
+    {#Reg(X) #subseteq R_1}
+    {#forall #rho_e #in #Reg(X),#med #{text owned}(#rho_e) #implies R_1(#rho_e) #lte L_{#rho_e}}
+    {S(X) = #bot #implies #discharged(#Delta_2)}
+    {#Delta_{out}; R_{out} = (#{text if } S(X) = #bot #{text then } #Delta_#bot; R_#bot #{text else } #Delta_2; R_1)}
+    ---
+    (: Gamma ; {#Delta_1} ; {R_1} ; {E} |- {#call-tail l#med v: B} -| {#Delta_{out}} ; {R_{out}}))
+$$
+
 ## 泛型
 
 囿于native的限制, irinquia只做一阶泛型. 想要高阶泛型可以去隔壁gc/image世界加拓展: 那里的限制比较稀薄, 也不很查具体挡住泛型的这些东西. 当然除了native不好单态化/栈上直接传值之外, 高阶泛型还有一堆问题, 比如region天然子类型所以直接吃soundness问题, 以及类型推导不可判定, 让很多就是为了类型推导做出的语言妥协非常尴尬.
@@ -582,6 +648,6 @@ $$
 
 ~~细节本身就是脏东西 (x)~~
 
-irinquia有套其实演算里不怎么喜欢说的kind/type2 subtyping, 因为使用范围窄而且很固定所以不会出事: $Sig_x <: Type <: Unsized$. 递归类型的自引用其实就是这么解决的: 在递归类型里, 其自身的kind是Unsized, 所以不让直接递归.
+irinquia有套其实演算里不怎么喜欢说的kind/type2 subtyping, 因为使用范围窄而且很固定所以不会出事: $Sig <: Type <: Unsized$. 递归类型的自引用其实就是这么解决的: 在递归类型里, 其自身的kind是Unsized, 所以不让直接递归.
 
 一个工程糖是drop: `auto/drop`会在很多场景下自动调用, 帮仍有使用义务的线性变量调用它们定义的drop, 当然没有定义的只能报错. `#:drop`边也会在可以丢弃的协议状态里自动添加, 并且在丢弃的场景下自动调用. 这些drop还会自动级联调用上级栈帧里当前的drop, 演算里可以认为是给每个有此需要的函数加上了一个prev-drop参数. 这样在实用上会减少很多线性义务的繁文缛节, 虽然这些糖并不存在于演算里.
